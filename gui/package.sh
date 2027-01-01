@@ -13,6 +13,7 @@ cargo build --release --locked -p lgtv-gui
 rm -rf "$app" "$iconset"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$iconset"
 cp target/release/lgtv-gui "$app/Contents/MacOS/"
+cp LICENSE THIRD-PARTY-LICENSES.txt "$app/Contents/Resources/"
 
 for size in 16 32 128 256 512; do
     sips -z $size $size gui/assets/icon.png --out "$iconset/icon_${size}x$size.png" >/dev/null

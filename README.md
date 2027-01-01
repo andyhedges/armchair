@@ -127,3 +127,7 @@ The tests use simulated devices, so they need no TV and change nothing.
 ## Licence
 
 [MIT](LICENSE)
+
+Built copies also contain other people's software. If you share one, include
+`THIRD-PARTY-LICENSES.txt` with it. The macOS app already has a copy inside. After
+changing dependencies, run `./licenses.sh` to update the file.
