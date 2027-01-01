@@ -255,7 +255,8 @@ fn pair(host: Option<String>) -> Result<()> {
             }
         },
     };
-    let config = Config::pair(host, print_prompt)?;
+    let known = Config::load().ok();
+    let config = Config::pair(host, known.as_ref(), print_prompt)?;
     println!("Paired with {}", config.host);
     if config.macs.is_empty() {
         eprintln!("Could not read the TV's MAC addresses, so `lgtv on` will not work");

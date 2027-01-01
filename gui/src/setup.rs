@@ -101,11 +101,15 @@ fn tv_row(ui: &mut Ui, tv: &Tv, is_current: bool) -> bool {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.strong(name);
-                    let note = if is_current { "  ·  in use now" } else { "" };
+                    let note = if is_current {
+                        "  ·  already paired"
+                    } else {
+                        ""
+                    };
                     ui.weak(format!("{}{note}", tv.ip));
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let label = if is_current { "Pair again" } else { "Pair" };
+                    let label = if is_current { "Connect" } else { "Pair" };
                     let button = ui.button(label);
                     button.widget_info(|| {
                         WidgetInfo::labeled(Role::Button, true, format!("{label}: {name}"))

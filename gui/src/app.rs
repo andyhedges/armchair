@@ -158,7 +158,9 @@ impl App {
                 notice(ui, "The TV is off, or not on this network.");
                 ui.add_space(16.0);
                 ui.vertical_centered(|ui| {
-                    ui.weak("If it is on, its address may have changed.");
+                    ui.weak(format!("{} will connect when it comes on.", crate::NAME));
+                    ui.add_space(16.0);
+                    ui.weak("If it is already on, its address may have changed.");
                     if ui.button("Find my TV…").clicked() {
                         open_setup(state);
                     }

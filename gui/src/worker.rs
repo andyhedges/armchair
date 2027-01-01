@@ -30,7 +30,7 @@ use crate::{
 };
 
 const POLL_ON: Duration = Duration::from_secs(3);
-const POLL_OFF: Duration = Duration::from_secs(10);
+const POLL_OFF: Duration = Duration::from_secs(5);
 /// How long the TV takes to act on a command, before asking what changed.
 const SETTLE: Duration = Duration::from_secs(1);
 const DISCOVERY_TIME: Duration = Duration::from_secs(4);
@@ -328,7 +328,7 @@ impl Worker {
         let progress = |pairing| self.shared.update(|state| state.setup.pairing = pairing);
         progress(Some(Pairing::Connecting(host.clone())));
         let was_prompted = Cell::new(false);
-        let result = Config::pair(host.clone(), || {
+        let result = Config::pair(host.clone(), self.config.as_ref(), || {
             was_prompted.set(true);
             progress(Some(Pairing::Prompted));
         });
@@ -393,6 +393,10 @@ impl Worker {
             None
         };
         self.shared.update(|state| {
+            if state.link != Link::On {
+                // Someone looking for the TV need not look any further.
+                state.setup.is_open = false;
+            }
             state.link = Link::On;
             state.app = app;
             state.channel = channel;
@@ -407,13 +411,15 @@ impl Worker {
         }
         if Instant::now() >= tv.next_guide_check {
             tv.next_guide_check = Instant::now() + GUIDE_CHECK;
-            let now = guide::now(&mut tv.client)?;
-            let mut state = self.shared.lock();
-            state.clock = Some((timeline::minutes(now), Instant::now()));
-            for (i, listing) in state.guide.iter().enumerate() {
-                let is_over = listing.on_now.as_ref().is_some_and(|on| on.end <= now);
-                if is_over && !self.to_load.contains(&i) {
-                    self.to_load.push_back(i);
+            // A TV that does not tell the time is still on.
+            if let Ok(now) = guide::now(&mut tv.client) {
+                let mut state = self.shared.lock();
+                state.clock = Some((timeline::minutes(now), Instant::now()));
+                for (i, listing) in state.guide.iter().enumerate() {
+                    let is_over = listing.on_now.as_ref().is_some_and(|on| on.end <= now);
+                    if is_over && !self.to_load.contains(&i) {
+                        self.to_load.push_back(i);
+                    }
                 }
             }
         }
