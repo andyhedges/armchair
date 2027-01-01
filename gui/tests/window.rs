@@ -1,11 +1,15 @@
 //! Clicks through the window with made-up TV state and checks what is sent.
 
 use std::{
+    collections::HashMap,
     sync::mpsc::{self, Receiver},
     time::Instant,
 };
 
-use eframe::egui::{Key, Ui};
+use eframe::{
+    App as _, Storage,
+    egui::{Key, Ui},
+};
 use egui_kittest::{Harness, kittest::Queryable};
 use lgtv::{
     Volume,
@@ -14,7 +18,7 @@ use lgtv::{
     licences,
 };
 use lgtv_gui::{
-    app::App,
+    app::{App, Tab, View},
     schedules::Schedule,
     worker::{Command, Link, Listing, Pairing, Search, Setup, Shared, State},
 };
@@ -69,9 +73,18 @@ fn tv_on() -> State {
     }
 }
 
+/// A window that lists the guide.
 fn window(state: State) -> (Harness<'static, App>, Receiver<Command>) {
+    let view = View {
+        tab: Tab::Guide,
+        as_timeline: false,
+    };
+    window_in(view, state)
+}
+
+fn window_in(view: View, state: State) -> (Harness<'static, App>, Receiver<Command>) {
     let (sender, commands) = mpsc::channel();
-    let app = App::new(Shared::new(state, || {}), sender);
+    let app = App::new(Shared::new(state, || {}), sender, view);
     let show = |ui: &mut Ui, app: &mut App| app.show(ui);
     let mut harness = Harness::builder()
         .with_size([420.0, 720.0])
@@ -180,7 +193,7 @@ fn pictures_are_only_wanted_while_the_screen_tab_is_open() {
     let (sender, commands) = mpsc::channel();
     let shared = Shared::new(tv_on(), || {});
     let show = |ui: &mut Ui, app: &mut App| app.show(ui);
-    let mut window = Harness::new_ui_state(show, App::new(shared.clone(), sender));
+    let mut window = Harness::new_ui_state(show, App::new(shared.clone(), sender, View::default()));
     window.run();
     assert!(shared.lock().preview_seen.is_none());
     click(&mut window, "Screen");
@@ -264,7 +277,7 @@ fn setup_says_to_accept_on_the_tv() {
     let mut state = unpaired(Search::NotYet);
     state.setup.pairing = Some(Pairing::Prompted);
     let (sender, commands) = mpsc::channel();
-    let mut app = App::new(Shared::new(state, || {}), sender);
+    let mut app = App::new(Shared::new(state, || {}), sender, View::default());
     // The spinner never stops, so only run a few frames.
     let mut window = Harness::builder()
         .with_size([420.0, 720.0])
@@ -309,13 +322,12 @@ fn with_schedule() -> State {
 
 fn timeline() -> (Harness<'static, App>, Receiver<Command>) {
     let (sender, commands) = mpsc::channel();
-    let app = App::new(Shared::new(with_schedule(), || {}), sender);
+    let app = App::new(Shared::new(with_schedule(), || {}), sender, View::default());
     let show = |ui: &mut Ui, app: &mut App| app.show(ui);
     let mut window = Harness::builder()
         .with_size([1000.0, 720.0])
         .build_ui_state(show, app);
     window.run_steps(4);
-    click(&mut window, "Timeline");
     (window, commands)
 }
 
@@ -400,4 +412,49 @@ fn licences_can_be_read_before_pairing() {
     window.key_press(Key::Escape);
     window.run_steps(4);
     assert!(window.query_by_label("Set up your TV").is_some());
+}
+
+/// Keeps what the app saves in memory.
+#[derive(Default)]
+struct Saved(HashMap<String, String>);
+
+impl Storage for Saved {
+    fn get_string(&self, key: &str) -> Option<String> {
+        self.0.get(key).cloned()
+    }
+
+    fn set_string(&mut self, key: &str, value: String) {
+        self.0.insert(key.into(), value);
+    }
+
+    fn remove_string(&mut self, key: &str) {
+        self.0.remove(key);
+    }
+
+    fn flush(&mut self) {}
+}
+
+#[test]
+fn reopens_in_the_last_view() {
+    let mut saved = Saved::default();
+    let first = View::load(&saved);
+    assert!(first.as_timeline && first.tab == Tab::Guide);
+
+    let (mut window, _commands) = window_in(first, with_schedule());
+    click(&mut window, "List");
+    click(&mut window, "Apps");
+    window.state_mut().save(&mut saved);
+
+    let (mut window, _commands) = window_in(View::load(&saved), with_schedule());
+    assert!(window.query_by_label("Netflix").is_some());
+    click(&mut window, "Guide");
+    assert!(
+        window
+            .query_by_label("102 BBC TWO HD: Hootenanny")
+            .is_some()
+    );
+
+    // Something unreadable is not worth failing to open for.
+    saved.set_string("view", "nonsense".into());
+    assert_eq!(View::load(&saved), View::default());
 }

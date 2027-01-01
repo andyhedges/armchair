@@ -2699,6 +2699,40 @@ DEALINGS IN THE SOFTWARE.
 MIT License
 
 Used by:
+  ron 0.12.3, by Christopher Durham <cad97@cad97.com>, Dzmitry Malyshau <kvarkus@gmail.com>, Thomas Schaller <torkleyy@gmail.com>, Juniper Tyree <juniper.tyree@helsinki.fi> (https://github.com/ron-rs/ron)
+--------------------------------------------------------------------------------
+
+Copyright (c) 2017 RON developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+================================================================================
+MIT License
+
+Used by:
   stable_deref_trait 1.2.1, by Robert Grosse <n210241048576@gmail.com> (https://github.com/storyyeller/stable_deref_trait)
 --------------------------------------------------------------------------------
 
@@ -5067,6 +5101,7 @@ Used by:
   blocking 1.7.0 (https://github.com/smol-rs/blocking)
   concurrent-queue 2.5.0, by Stjepan Glavina <stjepang@gmail.com>, Taiki Endo <te316e89@gmail.com>, John Nunley <dev@notgull.net> (https://github.com/smol-rs/concurrent-queue)
   endi 1.1.1, by Zeeshan Ali Khan <zeenix@gmail.com> (https://github.com/zeenix/endi)
+  enumn 0.1.14, by David Tolnay <dtolnay@gmail.com> (https://github.com/dtolnay/enumn)
   event-listener-strategy 0.5.4, by John Nunley <dev@notgull.net> (https://github.com/smol-rs/event-listener-strategy)
   event-listener 5.4.2, by Stjepan Glavina <stjepang@gmail.com>, John Nunley <dev@notgull.net> (https://github.com/smol-rs/event-listener)
   fastrand 2.5.0, by Stjepan Glavina <stjepang@gmail.com> (https://github.com/smol-rs/fastrand)
@@ -5097,6 +5132,7 @@ Used by:
   thiserror-impl 2.0.29, by David Tolnay <dtolnay@gmail.com> (https://github.com/dtolnay/thiserror)
   thiserror 1.0.69, by David Tolnay <dtolnay@gmail.com> (https://github.com/dtolnay/thiserror)
   thiserror 2.0.29, by David Tolnay <dtolnay@gmail.com> (https://github.com/dtolnay/thiserror)
+  typeid 1.0.3, by David Tolnay <dtolnay@gmail.com> (https://github.com/dtolnay/typeid)
   unicode-ident 1.0.27, by David Tolnay <dtolnay@gmail.com> (https://github.com/dtolnay/unicode-ident)
   utf8-zero 0.8.1, by Simon Sapin <simon.sapin@exyr.org>, Martin Algesten <martin@algesten.se> (https://github.com/algesten/utf8-zero)
   x11-dl 2.21.0, by daggerbot <daggerbot@gmail.com>, Erle Pereira <erle@erlepereira.com>, AltF02 <contact@altf2.dev> (https://github.com/AltF02/x11-rs.git)

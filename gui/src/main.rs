@@ -10,10 +10,11 @@ use lgtv_gui::{app, worker};
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
-            .with_inner_size([420.0, 720.0])
+            .with_inner_size([app::TIMELINE_WIDTH, 720.0])
             .with_min_inner_size([360.0, 480.0])
             .with_icon(icon())
-            // Linux uses this to match the window to its menu entry.
+            // Linux uses this to match the window to its menu entry. It also
+            // names the folder where the window's size and view are saved.
             .with_app_id("armchair-remote"),
         ..Default::default()
     };
@@ -23,7 +24,8 @@ fn main() -> eframe::Result {
         Box::new(|cc| {
             app::set_style(&cc.egui_ctx);
             let (state, commands) = worker::start(&cc.egui_ctx);
-            Ok(Box::new(app::App::new(state, commands)))
+            let view = cc.storage.map(app::View::load).unwrap_or_default();
+            Ok(Box::new(app::App::new(state, commands, view)))
         }),
     )
 }

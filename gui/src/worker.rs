@@ -36,6 +36,8 @@ const SETTLE: Duration = Duration::from_secs(1);
 const DISCOVERY_TIME: Duration = Duration::from_secs(4);
 const GUIDE_CHECK: Duration = Duration::from_secs(60);
 const SPEAKER_CHECK: Duration = Duration::from_secs(30);
+/// How long an error stays on screen.
+const ERROR_TIME: Duration = Duration::from_secs(30);
 /// Reopen the button connection after a pause, in case the TV has closed it.
 const BUTTONS_IDLE: Duration = Duration::from_secs(20);
 
@@ -101,7 +103,8 @@ pub struct State {
     pub setup: Setup,
     /// A slow job in progress.
     pub busy: Option<String>,
-    pub error: Option<String>,
+    /// The last thing that went wrong, and when.
+    pub error: Option<(String, Instant)>,
     /// Level and whether it is muted.
     pub volume: Option<(Option<i64>, bool)>,
     /// What plays the sound, unless it is the TV itself.
@@ -241,7 +244,7 @@ impl Worker {
         let result = self.run_command(command);
         self.shared.update(|state| {
             state.busy = None;
-            state.error = result.err().map(|e| format!("{e:#}"));
+            state.error = result.err().map(|e| (format!("{e:#}"), Instant::now()));
         });
     }
 
@@ -355,6 +358,9 @@ impl Worker {
 
     /// Find out what has changed on the TV.
     fn poll(&mut self) {
+        self.shared.update(|state| {
+            state.error.take_if(|(_, at)| at.elapsed() > ERROR_TIME);
+        });
         let is_on = self.refresh();
         if is_on.unwrap_or(false) {
             self.next_poll = Instant::now() + POLL_ON;
@@ -394,8 +400,10 @@ impl Worker {
         };
         self.shared.update(|state| {
             if state.link != Link::On {
-                // Someone looking for the TV need not look any further.
+                // Someone looking for the TV need not look any further, and
+                // whatever kept it from connecting is over.
                 state.setup.is_open = false;
+                state.error = None;
             }
             state.link = Link::On;
             state.app = app;
@@ -406,7 +414,7 @@ impl Worker {
         if let Err(e) = tv.show_volume(config, &self.shared) {
             self.shared.update(|state| {
                 state.volume = None;
-                state.error = Some(format!("{e:#}"));
+                state.error = Some((format!("{e:#}"), Instant::now()));
             });
         }
         if Instant::now() >= tv.next_guide_check {
@@ -445,7 +453,7 @@ impl Worker {
                     self.config = None;
                     self.shared.update(|state| {
                         state.setup = Setup::default();
-                        state.error = Some(format!("{e:#}"));
+                        state.error = Some((format!("{e:#}"), Instant::now()));
                     });
                 }
                 return Err(e);

@@ -3,12 +3,16 @@
 use std::{env, fs, path::PathBuf, sync::mpsc::Sender, time::Instant};
 
 use anyhow::{Context as _, Result};
-use eframe::egui::{
-    self, Align, Align2, Button, CentralPanel, Color32, Context, CornerRadius, DragValue, FontId,
-    Key, Layout, Panel, Pos2, ProgressBar, Rect, Response, RichText, Role, ScrollArea, Sense,
-    Shape, Spinner, Stroke, TextEdit, TextureHandle, Ui, Vec2, ViewportCommand, WidgetInfo, pos2,
-    text::{LayoutJob, TextWrapping},
-    vec2,
+use eframe::{
+    Storage,
+    egui::{
+        self, Align, Align2, Button, CentralPanel, Color32, Context, CornerRadius, DragValue,
+        FontId, Key, Layout, Panel, Pos2, ProgressBar, Rect, Response, RichText, Role, ScrollArea,
+        Sense, Shape, Spinner, Stroke, TextEdit, TextureHandle, Ui, Vec2, ViewportCommand,
+        WidgetInfo, pos2,
+        text::{LayoutJob, TextWrapping},
+        vec2,
+    },
 };
 use lgtv::{
     Volume,
@@ -16,6 +20,7 @@ use lgtv::{
     licences::{self, Library},
     screenshot::Screenshot,
 };
+use serde::{Deserialize, Serialize};
 
 use crate::{
     about, setup,
@@ -28,10 +33,37 @@ const LOGO_SIZE: Vec2 = vec2(60.0, 34.0);
 /// Many logos have white parts, so they need a dark background.
 const LOGO_BACKGROUND: Color32 = Color32::from_rgb(27, 27, 27);
 const ICON_SIZE: f32 = 28.0;
-const TIMELINE_WIDTH: f32 = 1000.0;
+/// How wide the window should be for the timeline.
+pub const TIMELINE_WIDTH: f32 = 1000.0;
+/// What the view is saved as.
+const VIEW_KEY: &str = "view";
 
-#[derive(Clone, Copy, PartialEq)]
-enum Tab {
+/// What the window is showing. It opens in the same view the next time.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct View {
+    pub tab: Tab,
+    /// Whether the guide is a timeline, not a list.
+    pub as_timeline: bool,
+}
+
+impl Default for View {
+    fn default() -> Self {
+        Self {
+            tab: Tab::Guide,
+            as_timeline: true,
+        }
+    }
+}
+
+impl View {
+    pub fn load(storage: &dyn Storage) -> Self {
+        eframe::get_value(storage, VIEW_KEY).unwrap_or_default()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+pub enum Tab {
     Guide,
     Remote,
     Screen,
@@ -48,9 +80,8 @@ enum Face {
 pub struct App {
     shared: Shared,
     commands: Sender<Command>,
-    tab: Tab,
+    view: View,
     search: String,
-    as_timeline: bool,
     timeline: Timeline,
     /// What is typed as the address of a TV to pair with.
     address: String,
@@ -82,16 +113,23 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.show(ui);
     }
+
+    fn save(&mut self, storage: &mut dyn Storage) {
+        eframe::set_value(storage, VIEW_KEY, &self.view);
+    }
+
+    fn persist_egui_memory(&self) -> bool {
+        false
+    }
 }
 
 impl App {
-    pub fn new(shared: Shared, commands: Sender<Command>) -> Self {
+    pub fn new(shared: Shared, commands: Sender<Command>, view: View) -> Self {
         Self {
             shared,
             commands,
-            tab: Tab::Guide,
+            view,
             search: String::new(),
-            as_timeline: false,
             timeline: Timeline::default(),
             address: String::new(),
             about: None,
@@ -142,7 +180,7 @@ impl App {
                         (Tab::Apps, "Apps"),
                     ]) {
                         ui.vertical_centered_justified(|ui| {
-                            ui.selectable_value(&mut self.tab, tab, name);
+                            ui.selectable_value(&mut self.view.tab, tab, name);
                         });
                     }
                 });
@@ -166,7 +204,7 @@ impl App {
                     }
                 });
             }
-            Link::On => match self.tab {
+            Link::On => match self.view.tab {
                 Tab::Guide => self.guide(ui, state),
                 Tab::Remote => self.remote(ui, state),
                 Tab::Screen => self.screen(ui, state),
@@ -264,8 +302,8 @@ impl App {
 
     fn guide(&mut self, ui: &mut Ui, state: &mut State) {
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.as_timeline, false, "List");
-            let timeline = ui.selectable_value(&mut self.as_timeline, true, "Timeline");
+            ui.selectable_value(&mut self.view.as_timeline, false, "List");
+            let timeline = ui.selectable_value(&mut self.view.as_timeline, true, "Timeline");
             if timeline.clicked() {
                 widen(ui.ctx());
             }
@@ -285,7 +323,7 @@ impl App {
         });
 
         let search = self.search.trim().to_lowercase();
-        if self.as_timeline && !state.guide.is_empty() {
+        if self.view.as_timeline && !state.guide.is_empty() {
             if let Some(command) = self.timeline.show(ui, state, &search) {
                 self.send(command);
             }
@@ -527,7 +565,7 @@ fn message(ui: &mut Ui, state: &State) {
                 ui.add(Spinner::new());
                 ui.label(busy);
             });
-        } else if let Some(error) = &state.error {
+        } else if let Some((error, _)) = &state.error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
         ui.add_space(6.0);
