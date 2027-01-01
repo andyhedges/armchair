@@ -7,9 +7,8 @@ use eframe::{
     Storage,
     egui::{
         self, Align, Align2, Button, CentralPanel, Color32, Context, CornerRadius, DragValue,
-        FontId, Key, Layout, Panel, Pos2, ProgressBar, Rect, Response, RichText, Role, ScrollArea,
-        Sense, Shape, Spinner, Stroke, TextEdit, TextureHandle, Ui, Vec2, ViewportCommand,
-        WidgetInfo, pos2,
+        FontId, Layout, Panel, Pos2, ProgressBar, Rect, Response, RichText, Role, ScrollArea,
+        Sense, Spinner, TextEdit, TextureHandle, Ui, Vec2, ViewportCommand, WidgetInfo, pos2,
         text::{LayoutJob, TextWrapping},
         vec2,
     },
@@ -23,7 +22,9 @@ use lgtv::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    about, cache, setup,
+    about, cache,
+    remote::{self, Remote},
+    setup,
     timeline::Timeline,
     worker::{Command, Link, Listing, Search, Shared, State},
 };
@@ -70,19 +71,13 @@ pub enum Tab {
     Apps,
 }
 
-/// What a button on the remote shows. The bundled font has no arrows, so they
-/// are drawn, pointing in the given direction.
-enum Face {
-    Text(&'static str),
-    Arrow(Vec2),
-}
-
 pub struct App {
     shared: Shared,
     commands: Sender<Command>,
     view: View,
     search: String,
     timeline: Timeline,
+    remote: Remote,
     /// What is typed as the address of a TV to pair with.
     address: String,
     /// What to list on the page about the app, while that is open.
@@ -133,6 +128,7 @@ impl App {
             view,
             search: String::new(),
             timeline: Timeline::default(),
+            remote: Remote::default(),
             address: String::new(),
             about: None,
             saved: None,
@@ -220,7 +216,15 @@ impl App {
             }
             Link::On => match self.view.tab {
                 Tab::Guide => self.guide(ui, state),
-                Tab::Remote => self.remote(ui, state),
+                Tab::Remote => {
+                    let commands = &self.commands;
+                    if self
+                        .remote
+                        .show(ui, &|command| drop(commands.send(command)))
+                    {
+                        open_setup(state);
+                    }
+                }
                 Tab::Screen => self.screen(ui, state),
                 Tab::Apps => self.apps(ui, state),
             },
@@ -388,89 +392,10 @@ impl App {
         );
     }
 
-    fn remote(&self, ui: &mut Ui, state: &mut State) {
-        self.remote_keys(ui);
-        let press = Command::Press;
-        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            ui.add_space(8.0);
-            let arrow = |name, x, y, button| Some((Face::Arrow(vec2(x, y)), name, press(button)));
-            for row in [
-                [None, arrow("Up", 0.0, -1.0, "UP"), None],
-                [
-                    arrow("Left", -1.0, 0.0, "LEFT"),
-                    Some((Face::Text("OK"), "OK", press("ENTER"))),
-                    arrow("Right", 1.0, 0.0, "RIGHT"),
-                ],
-                [None, arrow("Down", 0.0, 1.0, "DOWN"), None],
-            ] {
-                self.button_row(ui, 56.0, 72.0, row);
-            }
-            ui.add_space(12.0);
-            for row in [
-                [
-                    ("Back", press("BACK")),
-                    ("Home", press("HOME")),
-                    ("Exit", press("EXIT")),
-                ],
-                [
-                    ("Info", press("INFO")),
-                    ("Settings", press("MENU")),
-                    ("Subtitles", press("CC")),
-                ],
-                [
-                    ("Channel −", press("CHANNELDOWN")),
-                    ("Channel +", press("CHANNELUP")),
-                    ("TV guide", press("GUIDE")),
-                ],
-                [
-                    ("Play", Command::Media("play")),
-                    ("Pause", Command::Media("pause")),
-                    ("Stop", Command::Media("stop")),
-                ],
-            ] {
-                let row = row.map(|(name, command)| Some((Face::Text(name), name, command)));
-                self.button_row(ui, 36.0, 104.0, row);
-            }
-            ui.add_space(12.0);
-            let row = [
-                ("Picture off", Command::Screen(false)),
-                ("Picture on", Command::Screen(true)),
-            ];
-            let row = row.map(|(name, command)| Some((Face::Text(name), name, command)));
-            self.button_row(ui, 36.0, 160.0, row);
-            ui.add_space(8.0);
-            ui.vertical_centered(|ui| {
-                ui.weak("On this tab, the arrow keys, Return and Delete work too.");
-                ui.add_space(12.0);
-                if ui.button("Use a different TV…").clicked() {
-                    open_setup(state);
-                }
-            });
-        });
-    }
-
-    /// Use the keyboard as a remote, unless something is being typed.
-    fn remote_keys(&self, ui: &Ui) {
-        if !ui.ctx().egui_wants_keyboard_input() {
-            for (key, button) in [
-                (Key::ArrowUp, "UP"),
-                (Key::ArrowDown, "DOWN"),
-                (Key::ArrowLeft, "LEFT"),
-                (Key::ArrowRight, "RIGHT"),
-                (Key::Enter, "ENTER"),
-                (Key::Backspace, "BACK"),
-            ] {
-                if ui.input(|input| input.key_pressed(key)) {
-                    self.send(Command::Press(button));
-                }
-            }
-        }
-    }
-
     fn screen(&mut self, ui: &mut Ui, state: &mut State) {
         // This is what keeps new pictures coming.
         state.preview_seen = Some(Instant::now());
-        self.remote_keys(ui);
+        remote::keys(ui, &|command| self.send(command));
 
         if let Some(preview) = &state.preview {
             let size = preview.image.resolution_vec2();
@@ -500,48 +425,6 @@ impl App {
             }
             None => {}
         }
-    }
-
-    /// A centred row of buttons: what to show, a spoken name, and what to do.
-    fn button_row<const N: usize>(
-        &self,
-        ui: &mut Ui,
-        height: f32,
-        width: f32,
-        buttons: [Option<(Face, &str, Command)>; N],
-    ) {
-        let gap = ui.spacing().item_spacing.x;
-        let total = N as f32 * (width + gap) - gap;
-        ui.horizontal(|ui| {
-            ui.add_space(((ui.available_width() - total) / 2.0).max(0.0));
-            for button in buttons {
-                let size = vec2(width, height);
-                let Some((face, name, command)) = button else {
-                    ui.allocate_exact_size(size, Sense::hover());
-                    continue;
-                };
-                let response = match face {
-                    Face::Text(text) => ui.add_sized(size, Button::new(text)),
-                    Face::Arrow(direction) => {
-                        let response = ui.add_sized(size, Button::new(""));
-                        let color = ui.style().interact(&response).text_color();
-                        let tip = response.rect.center() + 7.0 * direction;
-                        let base = response.rect.center() - 5.0 * direction;
-                        let side = 9.0 * direction.rot90();
-                        let points = vec![tip, base + side, base - side];
-                        ui.painter()
-                            .add(Shape::convex_polygon(points, color, Stroke::NONE));
-                        response
-                    }
-                };
-                response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
-                if response.clicked() {
-                    // Otherwise the arrow keys would move between buttons.
-                    response.surrender_focus();
-                    self.send(command);
-                }
-            }
-        });
     }
 
     fn apps(&self, ui: &mut Ui, state: &State) {

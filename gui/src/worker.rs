@@ -55,7 +55,21 @@ pub enum Command {
     /// Find out again which speaker is in use.
     FindSpeaker,
     Press(&'static str),
-    /// `play` or `pause`.
+    /// Move the pointer right and down.
+    Move(i32, i32),
+    /// Click where the pointer is.
+    Click,
+    /// Scroll up this many notches of a mouse wheel.
+    Scroll(i32),
+    /// Delete this many characters from the text box open on the TV, then add
+    /// some.
+    Type {
+        delete: usize,
+        text: String,
+    },
+    /// Confirm what was typed.
+    EnterText,
+    /// `play`, `pause`, `stop`, `rewind` or `fastForward`.
     Media(&'static str),
     Screen(bool),
     Tune(Channel),
@@ -179,6 +193,18 @@ impl State {
     }
 }
 
+/// Combine two commands in a row that come faster than the TV may take them, as
+/// when dragging.
+fn merge(first: &Command, second: &Command) -> Option<Command> {
+    match (first, second) {
+        // Only the last level matters.
+        (Command::Volume(Volume::To(_)), Command::Volume(Volume::To(_))) => Some(second.clone()),
+        (Command::Move(x1, y1), Command::Move(x2, y2)) => Some(Command::Move(x1 + x2, y1 + y2)),
+        (Command::Scroll(a), Command::Scroll(b)) => Some(Command::Scroll(a + b)),
+        _ => None,
+    }
+}
+
 fn logos(guide: &[Listing]) -> Vec<String> {
     let logos = guide.iter().map(|listing| listing.channel.logo.clone());
     logos.flatten().collect()
@@ -285,10 +311,9 @@ impl Worker {
         loop {
             queue.extend(commands.try_iter());
             if let Some(command) = queue.pop_front() {
-                // Dragging the volume sends many levels; only the last matters.
-                let is_level = |c: &Command| matches!(c, Command::Volume(Volume::To(_)));
-                if !(is_level(&command) && queue.front().is_some_and(is_level)) {
-                    self.handle(command);
+                match queue.front().and_then(|next| merge(&command, next)) {
+                    Some(merged) => queue[0] = merged,
+                    None => self.handle(command),
                 }
                 continue;
             }
@@ -365,7 +390,20 @@ impl Worker {
                 tv.speaker = Some((speaker, Instant::now()));
                 tv.show_volume(config, &self.shared)
             }
-            Command::Press(button) => tv.press(button),
+            Command::Press(button) => tv.with_buttons(|buttons| buttons.press(button)),
+            Command::Move(dx, dy) => tv.with_buttons(|buttons| buttons.move_pointer(dx, dy)),
+            Command::Click => tv.with_buttons(Buttons::click),
+            Command::Scroll(notches) => tv.with_buttons(|buttons| buttons.scroll(notches)),
+            Command::Type { delete, text } => {
+                if delete > 0 {
+                    tv.client.delete_text(delete)?;
+                }
+                if !text.is_empty() {
+                    tv.client.insert_text(&text)?;
+                }
+                Ok(())
+            }
+            Command::EnterText => tv.client.enter_text(),
             Command::Media(action) => tv
                 .client
                 .request(&format!("media.controls/{action}"), json!({}))
@@ -623,13 +661,13 @@ impl Connection {
         Ok(())
     }
 
-    fn press(&mut self, button: &str) -> Result<()> {
+    fn with_buttons(&mut self, action: impl FnOnce(&mut Buttons) -> Result<()>) -> Result<()> {
         let open = self.buttons.take();
         let mut buttons = match open {
             Some((buttons, used)) if used.elapsed() < BUTTONS_IDLE => buttons,
             _ => self.client.buttons()?,
         };
-        buttons.press(button)?;
+        action(&mut buttons)?;
         self.buttons = Some((buttons, Instant::now()));
         Ok(())
     }
@@ -641,5 +679,33 @@ fn ask_to_accept(shared: &Shared) -> impl Fn() + use<> {
         shared.update(|state| {
             state.busy = Some("Accept the request on the TV with its remote…".into());
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn merges_what_comes_from_dragging() {
+        let level = |level| Command::Volume(Volume::To(level));
+        for (first, second, merged) in [
+            (level(1), level(2), Some(level(2))),
+            (level(1), Command::Volume(Volume::Up), None),
+            (
+                Command::Move(3, -2),
+                Command::Move(-1, 5),
+                Some(Command::Move(2, 3)),
+            ),
+            (
+                Command::Scroll(4),
+                Command::Scroll(5),
+                Some(Command::Scroll(9)),
+            ),
+            (Command::Move(3, -2), Command::Click, None),
+            (Command::Press("1"), Command::Press("1"), None),
+        ] {
+            assert_eq!(merge(&first, &second), merged, "{first:?}, {second:?}");
+        }
     }
 }

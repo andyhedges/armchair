@@ -8,7 +8,7 @@ use std::{
 
 use eframe::{
     App as _, Storage,
-    egui::{Key, Ui},
+    egui::{Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, Ui, vec2},
 };
 use egui_kittest::{Harness, kittest::Queryable};
 use lgtv::{
@@ -159,6 +159,97 @@ fn remote_takes_clicks_and_keys_only_on_its_tab() {
     assert_eq!(sent, ["HOME", "UP", "ENTER"].map(Command::Press));
 }
 
+/// The remote, in a window wide enough to show all of it.
+fn remote() -> (Harness<'static, App>, Receiver<Command>) {
+    let (sender, commands) = mpsc::channel();
+    let view = View {
+        tab: Tab::Remote,
+        as_timeline: false,
+    };
+    let app = App::new(Shared::new(tv_on(), || {}), sender, view);
+    let mut window = Harness::builder()
+        .with_size([1000.0, 720.0])
+        .build_ui_state(|ui: &mut Ui, app: &mut App| app.show(ui), app);
+    window.run_steps(4);
+    (window, commands)
+}
+
+#[test]
+fn remote_types_on_the_tv() {
+    let (mut window, commands) = remote();
+    let field = |window: &Harness<'_, App>| {
+        window.get_by_role(eframe::egui::Role::TextInput).focus();
+    };
+    field(&window);
+    window.run();
+    let typed = |delete, text: &str| Command::Type {
+        delete,
+        text: text.into(),
+    };
+    for (action, expected) in [
+        ("1st", vec![typed(0, "1st")]),
+        ("Backspace", vec![typed(1, "")]),
+        // This clears the field, and it stays ready for more.
+        ("Enter", vec![Command::EnterText]),
+        // What is left was on the TV already.
+        ("Backspace", vec![typed(1, "")]),
+        ("é", vec![typed(0, "é")]),
+        ("ArrowUp", vec![]),
+    ] {
+        match Key::from_name(action) {
+            Some(key) => window.key_press(key),
+            None => window
+                .get_by_role(eframe::egui::Role::TextInput)
+                .type_text(action),
+        }
+        window.run_steps(4);
+        let sent: Vec<_> = commands.try_iter().collect();
+        assert_eq!(sent, expected, "{action}");
+    }
+    // Elsewhere, the keys are buttons again.
+    click(&mut window, "Red");
+    window.key_press(Key::Num1);
+    window.run_steps(4);
+    let sent: Vec<_> = commands.try_iter().collect();
+    assert_eq!(sent, ["RED", "1"].map(Command::Press));
+}
+
+#[test]
+fn touchpad_moves_clicks_and_scrolls() {
+    let (mut window, commands) = remote();
+    click(&mut window, "Touchpad");
+    assert_eq!(commands.try_iter().collect::<Vec<_>>(), [Command::Click]);
+
+    let center = window.get_by_label("Touchpad").rect().center();
+    window.drag_at(center);
+    window.run_steps(2);
+    window.hover_at(center + vec2(20.0, 10.0));
+    window.run_steps(2);
+    window.drop_at(center + vec2(20.0, 10.0));
+    window.run_steps(2);
+    assert_eq!(
+        commands.try_iter().collect::<Vec<_>>(),
+        [Command::Move(20, 10)]
+    );
+
+    window.hover_at(center);
+    window.run_steps(2);
+    window.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta: vec2(0.0, -90.0),
+        phase: TouchPhase::Move,
+        source: MouseWheelSource::Unknown,
+        modifiers: Modifiers::NONE,
+    });
+    window.run_steps(30);
+    let scrolled = commands.try_iter().map(|command| match command {
+        Command::Scroll(dy) => dy,
+        other => panic!("{other:?}"),
+    });
+    let scrolled: i32 = scrolled.sum();
+    assert_eq!(scrolled, -2);
+}
+
 #[test]
 fn apps_and_inputs_open() {
     let (mut window, commands) = window(tv_on());
@@ -264,6 +355,8 @@ fn changing_tv_can_be_abandoned() {
     state.setup.current = Some("10.0.0.5".into());
     let (mut window, commands) = window(state);
     click(&mut window, "Remote");
+    window.get_by_label("Use a different TV…").scroll_to_me();
+    window.run_steps(30);
     click(&mut window, "Use a different TV…");
     assert!(window.query_by_label("Set up your TV").is_some());
     window.run_steps(3);

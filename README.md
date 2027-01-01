@@ -7,7 +7,9 @@ command.
 
 - See what is on now, or browse the whole TV guide as a timeline, even while the
   TV is off
-- Change channel, volume, input and app, and use a full on-screen remote
+- Change channel, volume, input and app
+- Use a full on-screen remote, with a touchpad for the TV's pointer, and type on the TV
+  with your keyboard
 - See and save pictures of what the TV is showing
 - Turn the TV on and off
 - Control a Sonos directly, if it plays the TV's sound

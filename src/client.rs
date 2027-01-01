@@ -221,6 +221,28 @@ impl Client {
             .map(drop)
     }
 
+    /// Type in the text box that is open on the TV. Without one, this does
+    /// nothing, and the TV does not say so.
+    pub fn insert_text(&mut self, text: &str) -> Result<()> {
+        self.edit_text("insertText", json!({"text": text, "replace": 0}))
+    }
+
+    /// Delete characters before the cursor in the text box open on the TV.
+    pub fn delete_text(&mut self, count: usize) -> Result<()> {
+        self.edit_text("deleteCharacters", json!({"count": count}))
+    }
+
+    /// Confirm the text typed on the TV.
+    pub fn enter_text(&mut self) -> Result<()> {
+        self.edit_text("sendEnterKey", json!({}))
+    }
+
+    fn edit_text(&mut self, action: &str, payload: Value) -> Result<()> {
+        self.request(&format!("com.webos.service.ime/{action}"), payload)
+            .map(drop)
+            .context("could not type on the TV")
+    }
+
     /// Press remote-control buttons in order, e.g. `HOME`, `LEFT`, `ENTER`.
     pub fn press(&mut self, names: &[String]) -> Result<()> {
         let mut buttons = self.buttons()?;
@@ -283,13 +305,36 @@ impl Client {
     }
 }
 
-/// The TV's connection for remote-control buttons.
+/// The TV's connection for remote-control buttons and its pointer.
 pub struct Buttons(Socket);
 
 impl Buttons {
     pub fn press(&mut self, name: &str) -> Result<()> {
+        self.send(&format!("type:button\nname:{name}\n\n"))
+    }
+
+    /// Move the pointer right and down, showing it if it is hidden. The TV
+    /// moves it further the faster it goes.
+    pub fn move_pointer(&mut self, dx: i32, dy: i32) -> Result<()> {
+        self.send(&format!("type:move\ndx:{dx}\ndy:{dy}\ndown:0\n\n"))
+    }
+
+    pub fn click(&mut self) -> Result<()> {
+        self.send("type:click\n\n")
+    }
+
+    /// Scroll up, or down if negative, by notches of a mouse wheel.
+    pub fn scroll(&mut self, notches: i32) -> Result<()> {
+        // The TV scrolls one notch each time, however large the number.
+        for _ in 0..notches.abs() {
+            self.send(&format!("type:scroll\ndx:0\ndy:{}\n\n", notches.signum()))?;
+        }
+        Ok(())
+    }
+
+    fn send(&mut self, message: &str) -> Result<()> {
         self.0
-            .send(Message::text(format!("type:button\nname:{name}\n\n")))
+            .send(Message::text(message))
             .context("lost the button connection to the TV")
     }
 
@@ -384,7 +429,71 @@ fn power_state_is_on(power: &Value) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::{net::TcpListener, sync::mpsc, thread};
+
+    use tungstenite::accept;
+
     use super::*;
+
+    #[test]
+    fn sends_what_the_tv_expects() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let button_url = url.clone();
+        let (sender, received) = mpsc::channel();
+        // A TV that accepts everything, first on its main connection and then
+        // on the one for buttons.
+        thread::spawn(move || {
+            let mut tv = accept(listener.accept().unwrap().0).unwrap();
+            let mut buttons = None;
+            while let Ok(Message::Text(text)) = tv.read() {
+                let request: Value = serde_json::from_str(&text).unwrap();
+                let reply = json!({
+                    "id": request["id"],
+                    "type": "response",
+                    "payload": {"returnValue": true, "socketPath": button_url},
+                });
+                tv.send(Message::text(reply.to_string())).unwrap();
+                let uri = request["uri"].as_str().unwrap();
+                if uri.ends_with("getPointerInputSocket") {
+                    buttons = Some(accept(listener.accept().unwrap().0).unwrap());
+                } else {
+                    sender
+                        .send(format!("{uri} {}", request["payload"]))
+                        .unwrap();
+                }
+            }
+            let mut buttons = buttons.unwrap();
+            while let Ok(Message::Text(text)) = buttons.read() {
+                sender.send(text.to_string()).unwrap();
+            }
+        });
+
+        let mut tv = Client::connect_url(&url).unwrap();
+        tv.delete_text(2).unwrap();
+        tv.insert_text("café").unwrap();
+        tv.enter_text().unwrap();
+        let mut buttons = tv.buttons().unwrap();
+        drop(tv);
+        buttons.press("RED").unwrap();
+        buttons.move_pointer(12, -3).unwrap();
+        buttons.click().unwrap();
+        buttons.scroll(-2).unwrap();
+        buttons.close().unwrap();
+        assert_eq!(
+            received.iter().collect::<Vec<_>>(),
+            [
+                r#"ssap://com.webos.service.ime/deleteCharacters {"count":2}"#,
+                r#"ssap://com.webos.service.ime/insertText {"replace":0,"text":"café"}"#,
+                "ssap://com.webos.service.ime/sendEnterKey {}",
+                "type:button\nname:RED\n\n",
+                "type:move\ndx:12\ndy:-3\ndown:0\n\n",
+                "type:click\n\n",
+                "type:scroll\ndx:0\ndy:-1\n\n",
+                "type:scroll\ndx:0\ndy:-1\n\n",
+            ]
+        );
+    }
 
     #[test]
     fn parses_colors() {
