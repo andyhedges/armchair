@@ -30,7 +30,7 @@ pub struct Programme {
     pub title: String,
     pub start: Time,
     pub end: Time,
-    /// The TV only describes the programme that is on now.
+    /// The TV itself only describes the programme that is on now.
     pub description: Option<String>,
 }
 
@@ -151,7 +151,7 @@ fn programme(info: &Value) -> Option<Programme> {
 
 /// Broadcasters cut long titles short and carry on in the description, as in
 /// "Steps &..." and "...Blue. Join pop legends". Put such a title back together.
-fn rejoin_title(title: &str, description: Option<&str>) -> (String, Option<String>) {
+pub fn rejoin_title(title: &str, description: Option<&str>) -> (String, Option<String>) {
     let rejoin = || {
         let start = title.trim_end().strip_suffix("...")?;
         let rest = description?.trim_start().strip_prefix("...")?;

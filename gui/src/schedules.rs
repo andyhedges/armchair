@@ -49,6 +49,11 @@ pub fn is_due(state: &State, channel: &Channel) -> bool {
     !schedule.is_some_and(Schedule::is_fresh)
 }
 
+/// Whether the window is showing the timeline.
+pub fn is_on_show(state: &State) -> bool {
+    state.timeline_seen.is_some_and(|at| at.elapsed() < LOOKING)
+}
+
 /// Load schedules on a thread, with its own connection to the TV, as each one
 /// takes a while.
 pub fn start(shared: Shared) {
@@ -69,13 +74,17 @@ pub fn start(shared: Shared) {
                 // After a failure the channel stays as it is until the next
                 // refresh, so that one bad channel cannot hold up the others.
                 let loaded = SystemTime::now();
-                let schedule = state.schedules.entry(channel.id).or_insert(Schedule {
-                    programmes: Vec::new(),
-                    loaded,
-                });
+                let schedule = state
+                    .schedules
+                    .entry(channel.id.clone())
+                    .or_insert(Schedule {
+                        programmes: Vec::new(),
+                        loaded,
+                    });
                 schedule.loaded = loaded;
                 if let Ok(programmes) = result {
                     schedule.update(programmes);
+                    state.describe(&channel.id);
                     state.guide_changed = true;
                 }
             });
@@ -88,9 +97,8 @@ pub fn start(shared: Shared) {
 
 /// The next channel to load: first those on screen, then the rest.
 fn next(state: &State) -> Option<Channel> {
-    let is_wanted =
-        state.link == Link::On && state.timeline_seen.is_some_and(|at| at.elapsed() < LOOKING);
-    if !is_wanted {
+    // Until the time is known, they can be neither shown nor described.
+    if state.link != Link::On || state.clock_ahead.is_none() || !is_on_show(state) {
         return None;
     }
     let is_due = |channel: &&Channel| is_due(state, channel);

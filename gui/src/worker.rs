@@ -25,6 +25,7 @@ use serde_json::json;
 
 use crate::{
     cache, images,
+    listings::{self, Listings},
     preview::{self, Preview},
     schedules::{self, Schedule},
     timeline,
@@ -121,6 +122,8 @@ pub struct State {
     pub guide_left: usize,
     /// Each channel's schedule loaded so far, by channel ID.
     pub schedules: HashMap<String, Schedule>,
+    /// Descriptions of programmes, once loaded.
+    pub listings: Option<Listings>,
     /// When the window last drew the timeline, and the channels on it.
     pub timeline_seen: Option<Instant>,
     pub timeline_rows: Vec<String>,
@@ -254,6 +257,7 @@ pub fn start(ctx: &Context) -> (Shared, Sender<Command>) {
     thread::spawn(move || worker.run(&receiver));
     preview::start(ctx.clone(), shared.clone());
     schedules::start(shared.clone());
+    listings::start(shared.clone());
     (shared, sender)
 }
 

@@ -346,6 +346,34 @@ fn timeline_tunes_only_to_what_is_on_now() {
 }
 
 #[test]
+fn timeline_describes_later_programmes() {
+    let mut state = with_schedule();
+    let schedule = state.schedules.get_mut("id-101").unwrap();
+    for (programme, description) in schedule.programmes.iter_mut().zip(["Bangs", "Rain"]) {
+        programme.description = Some(description.into());
+    }
+    let (sender, _commands) = mpsc::channel();
+    let app = App::new(Shared::new(state, || {}), sender, View::default());
+    let mut window = Harness::builder()
+        .with_size([1000.0, 720.0])
+        .build_ui_state(|ui: &mut Ui, app: &mut App| app.show(ui), app);
+    window.run_steps(4);
+    // The TV did not describe what is on now, but the listing did.
+    for (programme, description) in [
+        ("101 BBC ONE: Fireworks, 23:30–01:30", "Bangs"),
+        ("101 BBC ONE: Weather, 01:30–02:00", "Rain"),
+    ] {
+        assert!(window.query_by_label(description).is_none());
+        window.get_by_label(programme).hover();
+        window.run_steps(60);
+        assert!(
+            window.query_by_label(description).is_some(),
+            "{description}"
+        );
+    }
+}
+
+#[test]
 fn timeline_moves_to_later_programmes_and_back() {
     let (mut window, _commands) = timeline();
     let breakfast = "101 BBC ONE: Breakfast, 06:00–09:00";

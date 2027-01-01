@@ -7,6 +7,7 @@ mod about;
 pub mod app;
 mod cache;
 mod images;
+mod listings;
 pub mod preview;
 pub mod schedules;
 mod setup;

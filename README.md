@@ -97,11 +97,17 @@ Sonos whose volume the TV cannot change, run `armchair speaker <address>`.
 ## Privacy
 
 There is no account and no tracking. The app talks to your TV and Sonos over your
-own network. It uses the internet only to download channel logos, from the server
-that the TV names.
+own network. It uses the internet only to download:
 
-The TV guide and the logos are kept in your computer's cache folder, in `lgtv`, so
-that they show as soon as the app opens. They are safe to delete.
+- channel logos, from the server that the TV names
+- programme descriptions, from GitHub. The TV only describes what is on now, so the
+  rest come from [Freeview-EPG](https://github.com/dp247/Freeview-EPG), a free
+  listing of UK television for personal use. The app gets the whole listing, a few
+  megabytes, at most every six hours and only while you look at the timeline
+
+Neither is told what you watch. The TV guide, the descriptions and the logos are
+kept in your computer's cache folder, in `lgtv`, so that they show as soon as the
+app opens. They are safe to delete.
 
 Pairing gives your computer a key that controls the TV. It is kept in
 `~/.config/lgtv/config.json`, so do not share that file.

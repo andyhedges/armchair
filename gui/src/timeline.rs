@@ -242,7 +242,8 @@ fn row(ui: &mut Ui, view: &View, state: &State, listing: &Listing, search: &str)
             continue;
         }
         is_empty = false;
-        // Only this copy has the full title and a description.
+        // The TV's full title and description are only in its own copy.
+        let listed = programme;
         let programme = on_now
             .filter(|on| on.start == programme.start)
             .unwrap_or(programme);
@@ -284,7 +285,8 @@ fn row(ui: &mut Ui, view: &View, state: &State, listing: &Listing, search: &str)
             ui.set_max_width(320.0);
             ui.strong(&programme.title);
             ui.weak(format!("{times}  ·  {name}"));
-            if let Some(description) = &programme.description {
+            let description = programme.description.as_ref();
+            if let Some(description) = description.or(listed.description.as_ref()) {
                 ui.label(description);
             }
             if is_on {
