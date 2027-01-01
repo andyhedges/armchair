@@ -13,11 +13,12 @@ use eframe::egui::{
 use lgtv::{
     Volume,
     guide::{Channel, Time},
+    licences::{self, Library},
     screenshot::Screenshot,
 };
 
 use crate::{
-    setup,
+    about, setup,
     timeline::Timeline,
     worker::{Command, Link, Listing, Search, Shared, State},
 };
@@ -53,6 +54,8 @@ pub struct App {
     timeline: Timeline,
     /// What is typed as the address of a TV to pair with.
     address: String,
+    /// What to list on the page about the app, while that is open.
+    about: Option<Vec<Library>>,
     /// Where the last picture was saved.
     saved: Option<Result<PathBuf>>,
 }
@@ -91,6 +94,7 @@ impl App {
             as_timeline: false,
             timeline: Timeline::default(),
             address: String::new(),
+            about: None,
             saved: None,
         }
     }
@@ -99,9 +103,25 @@ impl App {
         let shared = self.shared.clone();
         let state = &mut *shared.lock();
 
+        if let Some(libraries) = &self.about {
+            message(ui, state);
+            let page = CentralPanel::default().show(ui, |ui| about::show(ui, libraries));
+            if page.inner {
+                self.about = None;
+            }
+            return;
+        }
+
         if state.link == Link::Unpaired || state.setup.is_open {
             message(ui, state);
             CentralPanel::default().show(ui, |ui| {
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Set up your TV").size(22.0).strong());
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        self.about_button(ui);
+                    });
+                });
                 if let Some(command) = setup::show(ui, state, &mut self.address) {
                     self.send(command);
                 }
@@ -158,7 +178,13 @@ impl App {
         let _ = self.commands.send(command);
     }
 
-    fn header(&self, ui: &mut Ui, state: &State) {
+    fn about_button(&mut self, ui: &mut Ui) {
+        if about::button(ui) {
+            self.about = Some(licences::libraries());
+        }
+    }
+
+    fn header(&mut self, ui: &mut Ui, state: &State) {
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let idle = state.busy.is_none();
@@ -171,6 +197,7 @@ impl App {
                 if let (true, Some(command)) = (button.clicked(), command) {
                     self.send(command);
                 }
+                self.about_button(ui);
 
                 ui.with_layout(Layout::top_down(Align::Min), |ui| {
                     let (title, detail) = now_showing(state);

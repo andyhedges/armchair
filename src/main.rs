@@ -1,6 +1,6 @@
 use std::{
     fs,
-    io::{Write, stdout},
+    io::{ErrorKind, Write, stdout},
     path::PathBuf,
     time::Duration,
 };
@@ -8,7 +8,8 @@ use std::{
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use lgtv::{
-    Client, Config, Sonos, Speaker, Volume, client::Item, discovery, guide, screenshot::Screenshot,
+    Client, Config, Sonos, Speaker, Volume, client::Item, discovery, guide, licences,
+    screenshot::Screenshot,
 };
 use serde_json::{Value, json};
 
@@ -88,6 +89,9 @@ enum Command {
         #[arg(default_value = "{}")]
         payload: Value,
     },
+    /// Show the licences of lgtv and of the software built into it
+    #[command(visible_alias = "licenses")]
+    Licences,
 }
 
 #[derive(Clone, Copy, PartialEq, ValueEnum)]
@@ -109,6 +113,7 @@ fn main() -> Result<()> {
             Config::load()?.wake(print_prompt)?;
             println!("The TV is on");
         }
+        Command::Licences => show_licences()?,
         command => {
             let mut config = Config::load()?;
             let mut tv = config.connect(print_prompt)?;
@@ -118,10 +123,21 @@ fn main() -> Result<()> {
     Ok(())
 }
 
+fn show_licences() -> Result<()> {
+    let text = format!("{}\n{}", licences::OWN, licences::THIRD_PARTY);
+    match stdout().write_all(text.as_bytes()) {
+        // Whoever was reading, such as `less`, has seen enough.
+        Err(e) if e.kind() == ErrorKind::BrokenPipe => Ok(()),
+        result => Ok(result?),
+    }
+}
+
 /// Run a command that needs a connection to the paired TV.
 fn run(tv: &mut Client, config: &mut Config, command: Command) -> Result<()> {
     match command {
-        Command::Discover | Command::Pair { .. } | Command::On => unreachable!(),
+        Command::Discover | Command::Pair { .. } | Command::On | Command::Licences => {
+            unreachable!()
+        }
         Command::Status => status(tv, config)?,
         Command::Off => println!(
             "{}",

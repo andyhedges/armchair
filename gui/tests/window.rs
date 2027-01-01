@@ -11,6 +11,7 @@ use lgtv::{
     Volume,
     discovery::Tv,
     guide::{Channel, Programme},
+    licences,
 };
 use lgtv_gui::{
     app::App,
@@ -374,4 +375,29 @@ fn an_external_speaker_has_steps_but_no_level() {
     click(&mut window, "Detect the speaker again");
     let expected = [Command::Volume(Volume::Up), Command::FindSpeaker];
     assert_eq!(commands.try_iter().collect::<Vec<_>>(), expected);
+}
+
+#[test]
+fn licences_can_be_read_and_closed() {
+    let (mut window, commands) = window(tv_on());
+    click(&mut window, "About and licences");
+    assert!(window.query_by_label("Turn off").is_none());
+    let library = &licences::libraries()[0];
+    click(&mut window, library.name);
+    let text = library.licences[0].text;
+    assert!(window.query_by_label(text).is_some());
+    click(&mut window, "Close");
+    assert!(window.query_by_label("Turn off").is_some());
+    assert_eq!(commands.try_iter().count(), 0);
+}
+
+#[test]
+fn licences_can_be_read_before_pairing() {
+    let (mut window, _commands) = window(unpaired(Search::Done(Vec::new())));
+    click(&mut window, "About and licences");
+    click(&mut window, "Armchair Remote licence");
+    assert!(window.query_by_label_contains("MIT License").is_some());
+    window.key_press(Key::Escape);
+    window.run_steps(4);
+    assert!(window.query_by_label("Set up your TV").is_some());
 }

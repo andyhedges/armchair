@@ -5,6 +5,7 @@ pub mod config;
 pub mod discovery;
 pub mod download;
 pub mod guide;
+pub mod licences;
 pub mod screenshot;
 pub mod sonos;
 pub mod speaker;

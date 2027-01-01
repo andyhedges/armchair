@@ -3,6 +3,7 @@
 /// The app's name, as people see it.
 pub const NAME: &str = "Armchair Remote";
 
+mod about;
 pub mod app;
 mod images;
 pub mod preview;

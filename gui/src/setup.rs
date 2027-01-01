@@ -1,8 +1,7 @@
 //! The screen for finding a TV and pairing with it.
 
 use eframe::egui::{
-    Align, Button, Frame, Key, Layout, RichText, Role, ScrollArea, Spinner, TextEdit, Ui,
-    WidgetInfo,
+    Align, Button, Frame, Key, Layout, Role, ScrollArea, Spinner, TextEdit, Ui, WidgetInfo,
 };
 use lgtv::discovery::Tv;
 
@@ -13,8 +12,6 @@ use crate::{
 
 /// Draw the screen and return what to do next, if anything.
 pub fn show(ui: &mut Ui, state: &mut State, address: &mut String) -> Option<Command> {
-    ui.add_space(12.0);
-    ui.label(RichText::new("Set up your TV").size(22.0).strong());
     if let Some(pairing) = &state.setup.pairing {
         waiting(ui, pairing);
         return None;
