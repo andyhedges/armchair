@@ -122,6 +122,17 @@ fn files(folder: &TempDir) -> usize {
 }
 
 #[test]
+fn only_an_installed_app_is_replaced() {
+    assert_eq!(update::installed(PROGRAM.into()), None, "Cargo's own");
+    let app = if cfg!(target_os = "macos") {
+        Path::new("/Applications/TV.app")
+    } else {
+        Path::new("/home/ann/armchair-remote")
+    };
+    assert_eq!(update::installed(program(app)), Some(app.into()));
+}
+
+#[test]
 fn a_new_version_takes_over_when_the_app_quits() {
     let archive = real();
     let url = release(VERSION, archive.clone(), &digest(&archive));

@@ -106,12 +106,14 @@ pub fn start(shared: Shared) {
 
 /// What to replace to update this program: on a Mac, the app that it is in.
 /// There is nothing if it was only built to try it out.
-fn installed(program: PathBuf) -> Option<PathBuf> {
+pub fn installed(program: PathBuf) -> Option<PathBuf> {
     if cfg!(target_os = "macos") {
         let app = program.ancestors().nth(3)?;
         (app.extension()? == "app").then(|| app.to_owned())
     } else {
-        let is_cargos = program.parent()?.join("deps").is_dir();
+        // Cargo has its own files for this program in a folder next to it.
+        let cargos = Path::new(env!("OUT_DIR")).strip_prefix(program.parent()?);
+        let is_cargos = cargos.is_ok_and(|path| path.starts_with("build"));
         (!is_cargos).then_some(program)
     }
 }
@@ -284,26 +286,5 @@ mod tests {
             assert!(parse(earlier) < parse(later), "{earlier}, {later}");
         }
         assert!(parse(VERSION).is_some());
-    }
-
-    #[test]
-    fn only_replaces_an_installed_app() {
-        // This test is in Cargo's own folder.
-        let test = env::current_exe().unwrap();
-        let program = test.parent().unwrap().with_file_name("armchair-remote");
-        assert_eq!(installed(program), None);
-
-        let (program, app) = if cfg!(target_os = "macos") {
-            (
-                format!("/Applications/TV.app/{MAC_PROGRAM}"),
-                "/Applications/TV.app",
-            )
-        } else {
-            (
-                "/home/ann/bin/armchair-remote".into(),
-                "/home/ann/bin/armchair-remote",
-            )
-        };
-        assert_eq!(installed(program.into()), Some(app.into()));
     }
 }
