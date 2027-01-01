@@ -1,8 +1,9 @@
 //! Loads each channel's schedule while the timeline is on show.
 
 use std::{
+    mem,
     thread::{self, sleep},
-    time::{Duration, Instant},
+    time::{Duration, SystemTime},
 };
 
 use anyhow::Result;
@@ -10,6 +11,7 @@ use lgtv::{
     Client, Config,
     guide::{self, Channel, Programme},
 };
+use serde::{Deserialize, Serialize};
 
 use crate::worker::{Link, Shared, State};
 
@@ -19,9 +21,32 @@ const REFRESH: Duration = Duration::from_secs(60 * 60);
 /// The window redraws at least this often while it is visible.
 const LOOKING: Duration = Duration::from_secs(8);
 
+#[derive(Deserialize, Serialize)]
 pub struct Schedule {
     pub programmes: Vec<Programme>,
-    pub loaded: Instant,
+    pub loaded: SystemTime,
+}
+
+impl Schedule {
+    /// Take what the TV knows now. After standby it knows less for a while, so
+    /// keep anything later than that.
+    fn update(&mut self, programmes: Vec<Programme>) {
+        let known = mem::replace(&mut self.programmes, programmes);
+        let end = self.programmes.last().map(|last| last.end);
+        let later = known.into_iter().filter(|p| Some(p.start) >= end);
+        self.programmes.extend(later);
+    }
+
+    fn is_fresh(&self) -> bool {
+        // Setting the computer's clock back can put this in the future.
+        self.loaded.elapsed().is_ok_and(|age| age < REFRESH)
+    }
+}
+
+/// Whether a channel's schedule is still to be loaded, or loaded again.
+pub fn is_due(state: &State, channel: &Channel) -> bool {
+    let schedule = state.schedules.get(&channel.id);
+    !schedule.is_some_and(Schedule::is_fresh)
 }
 
 /// Load schedules on a thread, with its own connection to the TV, as each one
@@ -41,13 +66,18 @@ pub fn start(shared: Shared) {
                 tv = None;
             }
             shared.update(|state| {
-                // After a failure the channel stays empty until the next
+                // After a failure the channel stays as it is until the next
                 // refresh, so that one bad channel cannot hold up the others.
-                let schedule = Schedule {
-                    programmes: result.unwrap_or_default(),
-                    loaded: Instant::now(),
-                };
-                state.schedules.insert(channel.id, schedule);
+                let loaded = SystemTime::now();
+                let schedule = state.schedules.entry(channel.id).or_insert(Schedule {
+                    programmes: Vec::new(),
+                    loaded,
+                });
+                schedule.loaded = loaded;
+                if let Ok(programmes) = result {
+                    schedule.update(programmes);
+                    state.guide_changed = true;
+                }
             });
             if failed {
                 sleep(RETRY);
@@ -63,10 +93,7 @@ fn next(state: &State) -> Option<Channel> {
     if !is_wanted {
         return None;
     }
-    let is_due = |channel: &&Channel| {
-        let schedule = state.schedules.get(&channel.id);
-        schedule.is_none_or(|schedule| schedule.loaded.elapsed() > REFRESH)
-    };
+    let is_due = |channel: &&Channel| is_due(state, channel);
     let all = || state.guide.iter().map(|listing| &listing.channel);
     all()
         .filter(|channel| state.timeline_rows.contains(&channel.id))
@@ -81,4 +108,37 @@ fn load(tv: &mut Option<Client>, channel: &Channel) -> Result<Vec<Programme>> {
         None => tv.insert(Config::load()?.connect(|| {})?),
     };
     guide::schedule(tv, channel)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_later_programmes_that_the_tv_has_forgotten() {
+        let programme = |title: &str, hour| Programme {
+            title: title.into(),
+            start: [2027, 1, 1, hour, 0, 0],
+            end: [2027, 1, 1, hour + 1, 0, 0],
+            description: None,
+        };
+        let mut schedule = Schedule {
+            programmes: vec![
+                programme("News", 10),
+                programme("Film", 11),
+                programme("Quiz", 12),
+            ],
+            loaded: SystemTime::now(),
+        };
+        schedule.update(vec![programme("News", 10), programme("Match", 11)]);
+        let titles = |s: &Schedule| {
+            s.programmes
+                .iter()
+                .map(|p| p.title.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(titles(&schedule), ["News", "Match", "Quiz"]);
+        schedule.update(Vec::new());
+        assert_eq!(titles(&schedule), ["News", "Match", "Quiz"]);
+    }
 }

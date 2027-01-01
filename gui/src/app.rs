@@ -23,7 +23,7 @@ use lgtv::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    about, setup,
+    about, cache, setup,
     timeline::Timeline,
     worker::{Command, Link, Listing, Search, Shared, State},
 };
@@ -116,6 +116,8 @@ impl eframe::App for App {
 
     fn save(&mut self, storage: &mut dyn Storage) {
         eframe::set_value(storage, VIEW_KEY, &self.view);
+        // Without a saved guide, the app only takes longer to show one.
+        let _ = cache::save(&mut self.shared.lock());
     }
 
     fn persist_egui_memory(&self) -> bool {
@@ -167,10 +169,21 @@ impl App {
             return;
         }
 
+        // The last known guide is useful even before the TV answers.
+        let has_guide = !state.guide.is_empty();
+        let shows_guide = has_guide && self.view.tab == Tab::Guide;
         Panel::top("header").show(ui, |ui| {
             ui.add_space(6.0);
             self.header(ui, state);
-            if state.link == Link::On {
+            if state.link == Link::Off && shows_guide {
+                ui.horizontal(|ui| {
+                    ui.weak("The TV is off, or not on this network.");
+                    if ui.button("Find my TV…").clicked() {
+                        open_setup(state);
+                    }
+                });
+            }
+            if state.link == Link::On || (state.link == Link::Connecting && has_guide) {
                 self.volume(ui, state);
                 ui.columns(4, |columns| {
                     for (ui, (tab, name)) in columns.iter_mut().zip([
@@ -190,6 +203,7 @@ impl App {
 
         message(ui, state);
         CentralPanel::default().show(ui, |ui| match state.link {
+            Link::Connecting | Link::Off if shows_guide => self.guide(ui, state),
             Link::Connecting => notice(ui, "Connecting to the TV…"),
             Link::Unpaired => {}
             Link::Off => {
@@ -250,8 +264,15 @@ impl App {
     }
 
     fn volume(&self, ui: &mut Ui, state: &mut State) {
-        let Some((level, muted)) = &mut state.volume else {
-            ui.weak("Volume unavailable");
+        let volume = (state.link == Link::On).then_some(&mut state.volume);
+        let Some((level, muted)) = volume.and_then(Option::as_mut) else {
+            ui.horizontal(|ui| {
+                ui.set_min_height(ui.spacing().interact_size.y);
+                ui.weak(match state.link {
+                    Link::On => "Volume unavailable",
+                    _ => "Connecting to the TV…",
+                });
+            });
             return;
         };
         ui.horizontal(|ui| {
@@ -311,8 +332,12 @@ impl App {
                 if state.guide_left > 0 {
                     ui.add(Spinner::new())
                         .on_hover_text(format!("{} channels to go", state.guide_left));
-                } else if ui.button("Refresh").clicked() {
-                    self.send(Command::ReloadGuide);
+                } else {
+                    let refresh = Button::new("Refresh");
+                    let refresh = ui.add_enabled(state.link == Link::On, refresh);
+                    if refresh.clicked() {
+                        self.send(Command::ReloadGuide);
+                    }
                 }
                 ui.add(
                     TextEdit::singleline(&mut self.search)

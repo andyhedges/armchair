@@ -12,7 +12,8 @@ use lgtv::guide::{Programme, Time};
 
 use crate::{
     app::{clock, draw_logo, notice},
-    worker::{Command, Listing, State},
+    schedules,
+    worker::{Command, Link, Listing, State},
 };
 
 const CHANNEL_WIDTH: f32 = 74.0;
@@ -71,10 +72,12 @@ impl Timeline {
             if button(ui, start < last, "Later ›") {
                 moved += STEP;
             }
-            let (loaded, total) = (state.schedules.len(), state.guide.len());
-            if loaded < total {
+            let is_due = |listing: &&Listing| schedules::is_due(state, &listing.channel);
+            let left = state.guide.iter().filter(is_due).count();
+            if left > 0 && state.link == Link::On {
+                let total = state.guide.len();
                 ui.add(Spinner::new());
-                ui.weak(format!("{loaded} of {total} channels"));
+                ui.weak(format!("{} of {total} channels", total - left));
             }
         });
 

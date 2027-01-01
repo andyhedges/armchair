@@ -1,6 +1,7 @@
 //! The TV's channels, and what is on them.
 
 use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::Client;
@@ -14,7 +15,7 @@ pub const LIVE_TV: &str = "com.webos.app.livetv";
 /// Year, month, day, hour, minute and second, in the TV's local time.
 pub type Time = [u16; 6];
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Channel {
     pub id: String,
     pub number: String,
@@ -24,7 +25,7 @@ pub struct Channel {
     pub logo: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Programme {
     pub title: String,
     pub start: Time,

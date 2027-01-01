@@ -8,7 +8,7 @@ use std::{
         mpsc::{self, Receiver, RecvTimeoutError, Sender},
     },
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context as _, Result, bail};
@@ -20,10 +20,11 @@ use lgtv::{
     download::Source,
     guide::{self, Channel, Programme},
 };
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::{
-    images,
+    cache, images,
     preview::{self, Preview},
     schedules::{self, Schedule},
     timeline,
@@ -123,8 +124,10 @@ pub struct State {
     /// When the window last drew the timeline, and the channels on it.
     pub timeline_seen: Option<Instant>,
     pub timeline_rows: Vec<String>,
-    /// The TV's clock, in minutes, and when it was read.
-    pub clock: Option<(f64, Instant)>,
+    /// Whether the guide differs from the one on disk.
+    pub guide_changed: bool,
+    /// How far the TV's clock is ahead of UTC, in minutes.
+    pub clock_ahead: Option<f64>,
     /// Logos and icons loaded so far, by URL.
     pub images: HashMap<String, TextureHandle>,
     /// What the TV is showing, while the window shows it.
@@ -137,14 +140,68 @@ pub struct State {
 impl State {
     /// The time by the TV's clock, in minutes.
     pub fn now(&self) -> Option<f64> {
-        let (minutes, read) = self.clock?;
-        Some(minutes + read.elapsed().as_secs_f64() / 60.0)
+        Some(utc() + self.clock_ahead?)
+    }
+
+    pub fn set_now(&mut self, minutes: f64) {
+        self.clock_ahead = Some(minutes - utc());
+    }
+
+    /// Take the TV's list of channels, keeping what is known about them.
+    fn set_channels(&mut self, channels: Vec<Channel>) {
+        let mut known: HashMap<_, _> = self
+            .guide
+            .drain(..)
+            .map(|listing| (listing.channel.id, listing.on_now))
+            .collect();
+        self.guide = channels
+            .into_iter()
+            .filter(|channel| channel.is_tv)
+            .map(|channel| Listing {
+                on_now: known.remove(&channel.id).flatten(),
+                channel,
+            })
+            .collect();
+        self.guide_changed = true;
+    }
+
+    /// Replace programmes that are over, as far as the schedules are known.
+    pub fn update_on_now(&mut self) {
+        let Some(now) = self.now() else {
+            return;
+        };
+        for listing in &mut self.guide {
+            listing.update_on_now(self.schedules.get(&listing.channel.id), now);
+        }
     }
 }
 
+fn logos(guide: &[Listing]) -> Vec<String> {
+    let logos = guide.iter().map(|listing| listing.channel.logo.clone());
+    logos.flatten().collect()
+}
+
+/// Minutes since the start of 1970.
+fn utc() -> f64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.unwrap_or_default().as_secs_f64() / 60.0
+}
+
+#[derive(Deserialize, Serialize)]
 pub struct Listing {
     pub channel: Channel,
     pub on_now: Option<Programme>,
+}
+
+impl Listing {
+    fn update_on_now(&mut self, schedule: Option<&Schedule>, now: f64) {
+        let is_on =
+            |p: &Programme| timeline::minutes(p.start) <= now && now < timeline::minutes(p.end);
+        if !self.on_now.as_ref().is_some_and(is_on) {
+            let mut programmes = schedule.into_iter().flat_map(|s| &s.programmes);
+            self.on_now = programmes.find(|p| is_on(p)).cloned();
+        }
+    }
 }
 
 /// State shared between the worker and the window.
@@ -178,7 +235,14 @@ pub fn start(ctx: &Context) -> (Shared, Sender<Command>) {
     let shared = Shared::new(State::default(), move || repaint.request_repaint());
     let (sender, receiver) = mpsc::channel();
     let config = Config::load().ok();
-    shared.lock().setup.current = config.as_ref().map(|config| config.host.clone());
+    if let Some(config) = &config {
+        let mut state = shared.lock();
+        state.setup.current = Some(config.host.clone());
+        cache::restore(&mut state, &config.host);
+        let logos = logos(&state.guide);
+        drop(state);
+        images::load(ctx.clone(), shared.clone(), Source::Internet, logos);
+    }
     let mut worker = Worker {
         ctx: ctx.clone(),
         shared: shared.clone(),
@@ -312,7 +376,9 @@ impl Worker {
             Command::Input(input) => tv.client.switch_input(&input),
             Command::ReloadGuide => {
                 let mut state = self.shared.lock();
-                state.schedules.clear();
+                for schedule in state.schedules.values_mut() {
+                    schedule.loaded = UNIX_EPOCH;
+                }
                 self.to_load = (0..state.guide.len()).collect();
                 Ok(())
             }
@@ -348,6 +414,7 @@ impl Worker {
         self.disconnect(Link::Connecting);
         self.next_poll = Instant::now();
         self.shared.update(|state| {
+            cache::restore(state, &host);
             state.setup = Setup {
                 current: Some(host),
                 ..Setup::default()
@@ -377,7 +444,9 @@ impl Worker {
         self.next_poll = Instant::now() + POLL_OFF;
         self.shared.update(|state| {
             state.link = link;
+            state.channel = None;
             state.guide_left = 0;
+            state.update_on_now();
         });
     }
 
@@ -422,13 +491,15 @@ impl Worker {
             // A TV that does not tell the time is still on.
             if let Ok(now) = guide::now(&mut tv.client) {
                 let mut state = self.shared.lock();
-                state.clock = Some((timeline::minutes(now), Instant::now()));
+                state.set_now(timeline::minutes(now));
                 for (i, listing) in state.guide.iter().enumerate() {
                     let is_over = listing.on_now.as_ref().is_some_and(|on| on.end <= now);
                     if is_over && !self.to_load.contains(&i) {
                         self.to_load.push_back(i);
                     }
                 }
+                // Until those load, the schedules say nearly as much.
+                state.update_on_now();
             }
         }
         Ok(true)
@@ -465,25 +536,22 @@ impl Worker {
         let apps = client.apps()?;
         let inputs = client.inputs().unwrap_or_default();
         // A TV without an aerial or dish has no channels, which is fine.
-        let mut channels = guide::channels(&mut client).unwrap_or_default();
-        channels.retain(|channel| channel.is_tv);
+        let channels = guide::channels(&mut client);
 
         let icons = apps.iter().filter_map(|app| app.icon.clone()).collect();
-        let logos = channels.iter().filter_map(|c| c.logo.clone()).collect();
+        let logos = {
+            let mut state = self.shared.lock();
+            if let Ok(channels) = channels {
+                state.set_channels(channels);
+            }
+            logos(&state.guide)
+        };
         for (source, urls) in [(Source::Tv, icons), (Source::Internet, logos)] {
             images::load(self.ctx.clone(), self.shared.clone(), source, urls);
         }
         self.shared.update(|state| {
             state.apps = apps;
             state.inputs = inputs;
-            state.schedules.clear();
-            state.guide = channels
-                .into_iter()
-                .map(|channel| Listing {
-                    channel,
-                    on_now: None,
-                })
-                .collect();
             self.to_load = (0..state.guide.len()).collect();
             state.guide_left = self.to_load.len();
         });
@@ -509,7 +577,12 @@ impl Worker {
             self.next_poll = Instant::now();
         }
         self.shared.update(|state| {
-            state.guide[i].on_now = on_now.unwrap_or_default();
+            if let Ok(Some(on_now)) = on_now {
+                state.guide[i].on_now = Some(on_now);
+                state.guide_changed = true;
+            } else {
+                state.update_on_now();
+            }
             state.guide_left = self.to_load.len();
         });
     }

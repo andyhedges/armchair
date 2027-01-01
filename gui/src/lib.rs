@@ -5,6 +5,7 @@ pub const NAME: &str = "Armchair Remote";
 
 mod about;
 pub mod app;
+mod cache;
 mod images;
 pub mod preview;
 pub mod schedules;

@@ -5,7 +5,8 @@
 Control an LG webOS TV from your computer, with a desktop app or the `lgtv`
 command.
 
-- See what is on now, or browse the whole TV guide as a timeline
+- See what is on now, or browse the whole TV guide as a timeline, even while the
+  TV is off
 - Change channel, volume, input and app, and use a full on-screen remote
 - See and save pictures of what the TV is showing
 - Turn the TV on and off
@@ -98,6 +99,9 @@ Sonos whose volume the TV cannot change, run `lgtv speaker <address>`.
 There is no account and no tracking. The app talks to your TV and Sonos over your
 own network. It uses the internet only to download channel logos, from the server
 that the TV names.
+
+The TV guide and the logos are kept in your computer's cache folder, in `lgtv`, so
+that they show as soon as the app opens. They are safe to delete.
 
 Pairing gives your computer a key that controls the TV. It is kept in
 `~/.config/lgtv/config.json`, so do not share that file.

@@ -3,7 +3,7 @@
 use std::{
     collections::HashMap,
     sync::mpsc::{self, Receiver},
-    time::Instant,
+    time::SystemTime,
 };
 
 use eframe::{
@@ -302,7 +302,7 @@ fn programme(title: &str, start: [u16; 6], end: [u16; 6]) -> Programme {
 fn with_schedule() -> State {
     let mut state = tv_on();
     // 23:45 on 31 December 2026, in minutes since 1970.
-    state.clock = Some((20_818.0 * 1440.0 + 1425.0, Instant::now()));
+    state.set_now(20_818.0 * 1440.0 + 1425.0);
     let programmes = vec![
         programme(
             "Firew...",
@@ -314,7 +314,7 @@ fn with_schedule() -> State {
     ];
     let schedule = Schedule {
         programmes,
-        loaded: Instant::now(),
+        loaded: SystemTime::now(),
     };
     state.schedules.insert("id-101".into(), schedule);
     state
@@ -411,6 +411,33 @@ fn licences_can_be_read_before_pairing() {
     assert!(window.query_by_label_contains("MIT License").is_some());
     window.key_press(Key::Escape);
     window.run_steps(4);
+    assert!(window.query_by_label("Set up your TV").is_some());
+}
+
+#[test]
+fn the_saved_guide_shows_before_the_tv_answers() {
+    let mut state = with_schedule();
+    state.link = Link::Connecting;
+    let (window, _commands) = window_in(View::default(), state);
+    assert!(window.query_by_label("Connecting to the TV…").is_some());
+    let on_two = "Watch 102 BBC TWO HD";
+    assert!(window.query_by_label(on_two).is_some());
+
+    let (window, _commands) = window_in(View::default(), State::default());
+    assert!(window.query_by_label("Connecting to the TV…").is_some());
+}
+
+#[test]
+fn the_saved_guide_shows_while_the_tv_is_off() {
+    let mut state = with_schedule();
+    state.link = Link::Off;
+    let (mut window, commands) = window_in(View::default(), state);
+    assert!(window.query_by_label("Watch 102 BBC TWO HD").is_some());
+    assert!(window.query_by_label("Turn on").is_some());
+    assert!(window.query_by_label("Mute").is_none());
+    click(&mut window, "Refresh");
+    assert_eq!(commands.try_iter().count(), 0);
+    click(&mut window, "Find my TV…");
     assert!(window.query_by_label("Set up your TV").is_some());
 }
 

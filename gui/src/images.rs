@@ -1,12 +1,12 @@
 //! Loads channel logos and app icons in the background.
 
-use std::{env, fs, path::PathBuf, thread};
+use std::{fs, path::PathBuf, thread};
 
 use anyhow::{Context as _, Result};
 use eframe::egui::{ColorImage, Context, TextureOptions};
 use lgtv::download::{Downloader, Source};
 
-use crate::worker::Shared;
+use crate::{cache, worker::Shared};
 
 /// The largest size any image is shown at, allowing for sharp displays.
 const MAX_SIZE: (u32, u32) = (160, 90);
@@ -64,13 +64,7 @@ pub fn decode(bytes: &[u8], max: (u32, u32)) -> Result<ColorImage> {
 }
 
 fn cache_path(url: &str) -> Option<PathBuf> {
-    let home = env::home_dir()?;
-    let caches = if cfg!(target_os = "macos") {
-        home.join("Library/Caches")
-    } else {
-        home.join(".cache")
-    };
-    Some(caches.join("lgtv/logos").join(file_name(url)?))
+    Some(cache::folder()?.join("logos").join(file_name(url)?))
 }
 
 /// The URL's file name, if it is safe to use as one here.
