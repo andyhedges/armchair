@@ -8,7 +8,10 @@ use std::{
 
 use eframe::{
     App as _, Storage,
-    egui::{Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, Ui, vec2},
+    egui::{
+        Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, Ui, ViewportCommand,
+        ViewportId, vec2,
+    },
 };
 use egui_kittest::{Harness, kittest::Queryable};
 use lgtv::{
@@ -20,6 +23,7 @@ use lgtv::{
 use lgtv_gui::{
     app::{App, Tab, View},
     schedules::Schedule,
+    update::{Ready, Update},
     worker::{Command, Link, Listing, Pairing, Search, Setup, Shared, State},
 };
 
@@ -649,6 +653,49 @@ fn the_saved_guide_shows_while_the_tv_is_off() {
     assert_eq!(commands.try_iter().count(), 0);
     click(&mut window, "Find my TV…");
     assert!(window.query_by_label("Set up your TV").is_some());
+}
+
+#[test]
+fn an_update_can_be_had_at_once() {
+    let (window_now, _commands) = window(tv_on());
+    assert!(window_now.query_by_label("Update").is_none());
+
+    // An update could be what it takes to pair.
+    for state in [tv_on(), unpaired(Search::Done(Vec::new()))] {
+        let update = Update::Ready(Ready {
+            version: "9.8.7".into(),
+            installed: "installed".into(),
+            new: "new".into(),
+        });
+        let (mut window, _commands) = window(State { update, ..state });
+        click(&mut window, "About and licences");
+        let about = "Version 9.8.7 takes over when you quit.";
+        assert!(window.query_by_label(about).is_some());
+        click(&mut window, "Close");
+
+        window.get_by_label("Update").click();
+        window.step();
+        let output = window.output();
+        let commands = &output.viewport_output[&ViewportId::ROOT].commands;
+        assert!(commands.contains(&ViewportCommand::Close));
+    }
+}
+
+#[test]
+fn an_update_that_fails_says_where_to_get_it() {
+    let update = Update::Failed {
+        version: "9.8.7".into(),
+        reason: "no room".into(),
+    };
+    let (mut window, _commands) = window(State { update, ..tv_on() });
+    assert!(window.query_by_label("Update").is_none());
+    click(&mut window, "About and licences");
+    assert!(window.query_by_label_contains("no room").is_some());
+    assert!(
+        window
+            .query_by_label_contains("https://github.com")
+            .is_some()
+    );
 }
 
 /// Keeps what the app saves in memory.

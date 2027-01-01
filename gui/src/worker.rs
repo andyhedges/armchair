@@ -29,6 +29,7 @@ use crate::{
     preview::{self, Preview},
     schedules::{self, Schedule},
     timeline,
+    update::{self, Update},
 };
 
 const POLL_ON: Duration = Duration::from_secs(3);
@@ -153,6 +154,8 @@ pub struct State {
     pub preview_error: Option<String>,
     /// When the window last drew the preview.
     pub preview_seen: Option<Instant>,
+    /// A new version of the app.
+    pub update: Update,
 }
 
 impl State {
@@ -285,6 +288,7 @@ pub fn start(ctx: &Context) -> (Shared, Sender<Command>) {
     preview::start(ctx.clone(), shared.clone());
     schedules::start(shared.clone());
     listings::start(shared.clone());
+    update::start(shared.clone());
     (shared, sender)
 }
 

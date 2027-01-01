@@ -1,15 +1,23 @@
 // Without this, Windows opens a terminal next to the app.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::env;
+
 use eframe::{
     egui::{IconData, ViewportBuilder},
     icon_data,
 };
-use lgtv_gui::{app, worker};
+use lgtv_gui::{NAME, VERSION, app, worker};
 
 fn main() -> eframe::Result {
+    // An update is tried out with this before it is installed.
+    if env::args().nth(1).as_deref() == Some("--version") {
+        println!("{VERSION}");
+        return Ok(());
+    }
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
+            .with_title(format!("{NAME} {VERSION}"))
             .with_inner_size([app::TIMELINE_WIDTH, 720.0])
             .with_min_inner_size([360.0, 480.0])
             .with_icon(icon())
@@ -19,7 +27,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        lgtv_gui::NAME,
+        NAME,
         options,
         Box::new(|cc| {
             app::set_style(&cc.egui_ctx);
