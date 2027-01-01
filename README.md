@@ -27,8 +27,8 @@ You need a recent [Rust](https://rustup.rs).
 cp -R "target/Armchair Remote.app" /Applications/
 ```
 
-The app is signed only for the Mac that built it. macOS asks once whether it may
-find devices on your network, which it needs to do.
+The app is signed only for the Mac that built it. macOS asks whether it may find
+devices on your network, which it needs to do. It may ask again after an update.
 
 **Linux** (on Debian and Ubuntu, first install
 `build-essential pkg-config libssl-dev`)
@@ -52,6 +52,16 @@ This makes `target\release\armchair-remote.exe`.
 ```sh
 cargo install --locked --path .
 ```
+
+### Updates
+
+The app keeps itself up to date. Every hour it looks for a new
+[release](https://github.com/andyhedges/armchair/releases), which takes over the
+next time you quit. To have it at once, click **Update** when that appears.
+
+This needs a Mac with Apple silicon, or Windows or Linux on a 64-bit Intel or AMD
+processor, and an app in a folder that you can change. The `armchair` command does
+not update itself.
 
 ## Pair with your TV
 
@@ -106,8 +116,9 @@ own network. It uses the internet only to download:
   rest come from [Freeview-EPG](https://github.com/dp247/Freeview-EPG), a free
   listing of UK television for personal use. The app gets the whole listing, a few
   megabytes, at most every six hours and only while you look at the timeline
+- new versions of the app, from GitHub
 
-Neither is told what you watch. The TV guide, the descriptions and the logos are
+None of them is told what you watch. The TV guide, the descriptions and the logos are
 kept in your computer's cache folder, in `lgtv`, so that they show as soon as the
 app opens. They are safe to delete.
 

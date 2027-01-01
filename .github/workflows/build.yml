@@ -56,6 +56,7 @@ jobs:
           ./gui/package.sh
           cargo build --release --locked -p lgtv
 
+      # The app updates itself from these, so gui/src/update.rs has the same names.
       - name: Pack
         shell: bash
         run: |

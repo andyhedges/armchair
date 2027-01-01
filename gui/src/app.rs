@@ -27,6 +27,7 @@ use crate::{
     remote::{self, Remote},
     schedules, setup,
     timeline::Timeline,
+    update::{self, Update},
     worker::{Command, Link, Listing, Search, Shared, State},
 };
 
@@ -89,6 +90,8 @@ pub struct App {
     about: Option<Vec<Library>>,
     /// Where the last picture was saved.
     saved: Option<Result<PathBuf>>,
+    /// Whether to open the app again after it quits, as its new version.
+    reopen: bool,
 }
 
 pub fn set_style(ctx: &Context) {
@@ -120,6 +123,10 @@ impl eframe::App for App {
         let _ = cache::save(&mut self.shared.lock());
     }
 
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        update::finish(&mut self.shared.lock().update, self.reopen);
+    }
+
     fn persist_egui_memory(&self) -> bool {
         false
     }
@@ -138,6 +145,7 @@ impl App {
             address: String::new(),
             about: None,
             saved: None,
+            reopen: false,
         }
     }
 
@@ -147,7 +155,8 @@ impl App {
 
         if let Some(libraries) = &self.about {
             message(ui, state);
-            let page = CentralPanel::default().show(ui, |ui| about::show(ui, libraries));
+            let page =
+                CentralPanel::default().show(ui, |ui| about::show(ui, libraries, &state.update));
             if page.inner {
                 self.about = None;
             }
@@ -161,7 +170,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Set up your TV").size(22.0).strong());
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        self.about_button(ui);
+                        self.app_buttons(ui, &state.update);
                     });
                 });
                 if let Some(command) = setup::show(ui, state, &mut self.address) {
@@ -242,9 +251,21 @@ impl App {
         let _ = self.commands.send(command);
     }
 
-    fn about_button(&mut self, ui: &mut Ui) {
+    /// Buttons about the app itself, not the TV.
+    fn app_buttons(&mut self, ui: &mut Ui, update: &Update) {
         if about::button(ui) {
             self.about = Some(licences::libraries());
+        }
+        let Update::Ready(update) = update else {
+            return;
+        };
+        let button = ui.button("Update").on_hover_text(format!(
+            "Restart as version {}. Otherwise it takes over when you quit.",
+            update.version
+        ));
+        if button.clicked() {
+            self.reopen = true;
+            ui.ctx().send_viewport_cmd(ViewportCommand::Close);
         }
     }
 
@@ -261,7 +282,7 @@ impl App {
                 if let (true, Some(command)) = (button.clicked(), command) {
                     self.send(command);
                 }
-                self.about_button(ui);
+                self.app_buttons(ui, &state.update);
 
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     let tuned = tuned(state);

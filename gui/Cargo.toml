@@ -17,6 +17,7 @@ lgtv = { path = ".." }
 quick-xml = { version = "0.41.0", features = ["serialize"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.158"
+sha2 = "0.11.3"
 
 # Linux has two window systems, and the app should work with both.
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -27,3 +28,4 @@ winresource = "0.1"
 
 [dev-dependencies]
 egui_kittest = "0.38.1"
+tempfile = "3.27.0"

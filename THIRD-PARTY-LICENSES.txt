@@ -2573,6 +2573,7 @@ MIT License
 
 Used by:
   sha1 0.11.0, by RustCrypto Developers (https://github.com/RustCrypto/hashes)
+  sha2 0.11.3, by RustCrypto Developers (https://github.com/RustCrypto/hashes)
 --------------------------------------------------------------------------------
 
 Copyright (c) 2016-2026 The RustCrypto Project Developers

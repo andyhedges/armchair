@@ -6,7 +6,10 @@ use eframe::egui::{
 };
 use lgtv::licences::{self, Library};
 
-use crate::NAME;
+use crate::{
+    NAME, VERSION,
+    update::{self, Update},
+};
 
 /// Draw the button that opens the page and return whether it was clicked.
 pub fn button(ui: &mut Ui) -> bool {
@@ -17,7 +20,7 @@ pub fn button(ui: &mut Ui) -> bool {
 }
 
 /// Draw the page and return whether to close it.
-pub fn show(ui: &mut Ui, libraries: &[Library]) -> bool {
+pub fn show(ui: &mut Ui, libraries: &[Library], update: &Update) -> bool {
     ui.add_space(12.0);
     let close = ui
         .horizontal(|ui| {
@@ -28,7 +31,23 @@ pub fn show(ui: &mut Ui, libraries: &[Library]) -> bool {
             .inner
         })
         .inner;
-    ui.weak(concat!("Version ", env!("CARGO_PKG_VERSION")));
+    ui.weak(format!("Version {VERSION}"));
+    match update {
+        Update::None => {}
+        Update::Ready(ready) => {
+            ui.label(format!(
+                "Version {} takes over when you quit.",
+                ready.version
+            ));
+        }
+        Update::Failed { version, reason } => {
+            ui.label(format!(
+                "Version {version} is out, but could not be installed: {reason}."
+            ));
+            ui.label("You can download it yourself from:");
+            ui.add(Label::new(update::PAGE).selectable(true));
+        }
+    }
     ui.label("An independent project, not made or endorsed by LG or Sonos.");
     ui.add_space(8.0);
 
