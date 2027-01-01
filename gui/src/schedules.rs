@@ -3,7 +3,7 @@
 use std::{
     mem,
     thread::{self, sleep},
-    time::{Duration, SystemTime},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::Result;
@@ -24,6 +24,7 @@ const LOOKING: Duration = Duration::from_secs(8);
 #[derive(Deserialize, Serialize)]
 pub struct Schedule {
     pub programmes: Vec<Programme>,
+    /// The start of 1970 if someone has asked for it to be loaded again.
     pub loaded: SystemTime,
 }
 
@@ -43,8 +44,28 @@ impl Schedule {
     }
 }
 
+/// Whether schedules can be loaded. Until the time is known, they can be
+/// neither shown nor described.
+fn can_load(state: &State) -> bool {
+    state.link == Link::On && state.clock_ahead.is_some()
+}
+
+/// How many schedules are missing, or were asked for again. Those that are only
+/// getting old are replaced without anyone having to know.
+pub fn left(state: &State) -> usize {
+    if !can_load(state) {
+        return 0;
+    }
+    let is_wanted = |channel: &Channel| {
+        let schedule = state.schedules.get(&channel.id);
+        schedule.is_none_or(|schedule| schedule.loaded == UNIX_EPOCH)
+    };
+    let channels = state.guide.iter().map(|listing| &listing.channel);
+    channels.filter(|channel| is_wanted(channel)).count()
+}
+
 /// Whether a channel's schedule is still to be loaded, or loaded again.
-pub fn is_due(state: &State, channel: &Channel) -> bool {
+fn is_due(state: &State, channel: &Channel) -> bool {
     let schedule = state.schedules.get(&channel.id);
     !schedule.is_some_and(Schedule::is_fresh)
 }
@@ -97,8 +118,7 @@ pub fn start(shared: Shared) {
 
 /// The next channel to load: first those on screen, then the rest.
 fn next(state: &State) -> Option<Channel> {
-    // Until the time is known, they can be neither shown nor described.
-    if state.link != Link::On || state.clock_ahead.is_none() || !is_on_show(state) {
+    if !can_load(state) || !is_on_show(state) {
         return None;
     }
     let is_due = |channel: &&Channel| is_due(state, channel);
