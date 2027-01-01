@@ -11,7 +11,7 @@ data="${XDG_DATA_HOME:-$HOME/.local/share}"
 cargo build --release --locked -p lgtv-gui
 target="${CARGO_TARGET_DIR:-target}"
 
-install -Dm755 "$target/release/lgtv-gui" "$bin/armchair-remote"
+install -Dm755 "$target/release/armchair-remote" "$bin/armchair-remote"
 install -Dm644 gui/assets/icon.svg "$data/icons/hicolor/scalable/apps/armchair-remote.svg"
 install -Dm644 -t "$data/doc/armchair-remote" LICENSE THIRD-PARTY-LICENSES.txt
 mkdir -p "$data/applications"

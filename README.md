@@ -2,7 +2,7 @@
 
 # Armchair Remote
 
-Control an LG webOS TV from your computer, with a desktop app or the `lgtv`
+Control an LG webOS TV from your computer, with a desktop app or the `armchair`
 command.
 
 - See what is on now, or browse the whole TV guide as a timeline, even while the
@@ -43,7 +43,7 @@ This adds the app to your applications menu.
 cargo build --release --locked -p lgtv-gui
 ```
 
-This makes `target\release\lgtv-gui.exe`.
+This makes `target\release\armchair-remote.exe`.
 
 **Just the command**, on any system
 
@@ -55,7 +55,7 @@ cargo install --locked --path .
 
 Turn the TV on and have its own remote ready. Open the app, choose your TV, and
 accept the request that appears on the TV. To do this with the command instead,
-run `lgtv pair`.
+run `armchair pair`.
 
 The app and the command share their settings, so you only need to pair once per
 computer.
@@ -69,18 +69,18 @@ its settings. The name and place vary by model.
 ## Use the command
 
 ```sh
-lgtv status
-lgtv guide              # what is on now
-lgtv guide 101          # one channel's schedule
-lgtv channel 101
-lgtv volume up          # or down, 20, +5, -5
-lgtv input              # list inputs; add a name to switch
-lgtv app netflix
-lgtv press home left enter
-lgtv off
+armchair status
+armchair guide              # what is on now
+armchair guide 101          # one channel's schedule
+armchair channel 101
+armchair volume up          # or down, 20, +5, -5
+armchair input              # list inputs; add a name to switch
+armchair app netflix
+armchair press home left enter
+armchair off
 ```
 
-`lgtv help` lists everything.
+`armchair help` lists everything.
 
 ## Speakers
 
@@ -91,8 +91,8 @@ lgtv off
 | Any other external speaker | Up, down and mute, as the TV cannot tell its level |
 
 The first volume step shows which Sonos belongs to the TV: the one that moves. If
-it gets this wrong, or the speaker has changed, run `lgtv speaker detect`. For a
-Sonos whose volume the TV cannot change, run `lgtv speaker <address>`.
+it gets this wrong, or the speaker has changed, run `armchair speaker detect`. For a
+Sonos whose volume the TV cannot change, run `armchair speaker <address>`.
 
 ## Privacy
 
@@ -125,7 +125,7 @@ cargo fmt --all
 
 The tests use simulated devices, so they need no TV and change nothing.
 
-- `src`: the library, and the `lgtv` command in `main.rs`
+- `src`: the library, and the `armchair` command in `main.rs`
 - `gui`: the desktop app
 
 ## Licence
@@ -133,5 +133,5 @@ The tests use simulated devices, so they need no TV and change nothing.
 [MIT](LICENSE)
 
 Built copies also contain other people's software, whose licences are built in
-too. To read them, click **?** in the app or run `lgtv licences`. After changing
+too. To read them, click **?** in the app or run `armchair licences`. After changing
 dependencies, run `./licenses.sh` to update them.

@@ -17,7 +17,7 @@ const DISCOVERY_TIME: Duration = Duration::from_secs(4);
 
 /// Control an LG webOS TV over the local network.
 #[derive(Parser)]
-#[command(version)]
+#[command(name = env!("CARGO_BIN_NAME"), version)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -89,7 +89,7 @@ enum Command {
         #[arg(default_value = "{}")]
         payload: Value,
     },
-    /// Show the licences of lgtv and of the software built into it
+    /// Show the licences of this program and of the software built into it
     #[command(visible_alias = "licenses")]
     Licences,
 }
@@ -249,7 +249,7 @@ fn pair(host: Option<String>) -> Result<()> {
             tvs => {
                 let ips: Vec<_> = tvs.iter().map(|tv| tv.ip.to_string()).collect();
                 bail!(
-                    "found several TVs, choose one: lgtv pair <{}>",
+                    "found several TVs, choose one: armchair pair <{}>",
                     ips.join("|")
                 );
             }
@@ -259,7 +259,7 @@ fn pair(host: Option<String>) -> Result<()> {
     let config = Config::pair(host, known.as_ref(), print_prompt)?;
     println!("Paired with {}", config.host);
     if config.macs.is_empty() {
-        eprintln!("Could not read the TV's MAC addresses, so `lgtv on` will not work");
+        eprintln!("Could not read the TV's MAC addresses, so `armchair on` will not work");
     }
     Ok(())
 }
@@ -332,7 +332,7 @@ fn whats_on(tv: &mut Client) -> Result<()> {
             on.title
         );
         // Printed one by one, as asking about every channel takes a while.
-        // Stop once nobody is reading, e.g. after `lgtv guide | head`.
+        // Stop once nobody is reading, e.g. after `armchair guide | head`.
         if writeln!(stdout(), "{line}").is_err() {
             break;
         }
@@ -442,8 +442,8 @@ mod tests {
     fn cli_is_valid() {
         use clap::CommandFactory;
         Cli::command().debug_assert();
-        assert!(Cli::try_parse_from(["lgtv", "volume", "-5"]).is_ok());
-        assert!(Cli::try_parse_from(["lgtv", "raw", "a/b", r#"{"x": 1}"#]).is_ok());
+        assert!(Cli::try_parse_from(["armchair", "volume", "-5"]).is_ok());
+        assert!(Cli::try_parse_from(["armchair", "raw", "a/b", r#"{"x": 1}"#]).is_ok());
     }
 
     #[test]

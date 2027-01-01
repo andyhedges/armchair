@@ -48,7 +48,7 @@ impl Config {
         let text = match fs::read_to_string(&path) {
             Ok(text) => text,
             Err(e) if e.kind() == ErrorKind::NotFound => {
-                bail!("no TV is paired yet, run `lgtv pair` first")
+                bail!("no TV is paired yet, run `armchair pair` first")
             }
             Err(e) => return Err(e).with_context(|| path.display().to_string()),
         };
@@ -119,8 +119,9 @@ impl Config {
     /// Connect to the paired TV. It only asks to pair again, calling
     /// `on_prompt`, if it has forgotten this computer.
     pub fn connect(&mut self, on_prompt: impl Fn()) -> Result<Client> {
-        let mut tv = Client::connect(&self.host)
-            .context("is the TV off? If it is on, its address may have changed: run `lgtv pair`")?;
+        let mut tv = Client::connect(&self.host).context(
+            "is the TV off? If it is on, its address may have changed: run `armchair pair`",
+        )?;
         let key = tv.register(Some(&self.client_key), on_prompt)?;
         if key != self.client_key {
             self.client_key = key;

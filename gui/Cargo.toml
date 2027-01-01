@@ -5,6 +5,10 @@ edition = "2024"
 license = "MIT"
 publish = false
 
+[[bin]]
+name = "armchair-remote"
+path = "src/main.rs"
+
 [dependencies]
 anyhow = "1.0.105"
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "accesskit", "persistence", "system_fonts"] }

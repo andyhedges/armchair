@@ -1,4 +1,4 @@
-Armchair Remote and the lgtv command include the following third-party software.
+Armchair Remote and the armchair command include the following third-party software.
 
 ================================================================================
 Apache License 2.0
