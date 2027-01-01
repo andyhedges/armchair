@@ -123,3 +123,7 @@ The tests use simulated devices, so they need no TV and change nothing.
 
 - `src`: the library, and the `lgtv` command in `main.rs`
 - `gui`: the desktop app
+
+## Licence
+
+[MIT](LICENSE)
