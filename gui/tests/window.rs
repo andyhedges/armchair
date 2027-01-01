@@ -3,7 +3,7 @@
 use std::{
     collections::HashMap,
     sync::mpsc::{self, Receiver},
-    time::SystemTime,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use eframe::{
@@ -123,6 +123,95 @@ fn searching_filters_the_guide() {
             .is_some()
     );
     assert_eq!(commands.try_iter().count(), 0);
+}
+
+/// Watching the last of many channels, which is too far down to be on show.
+fn many_channels() -> State {
+    let mut state = with_schedule();
+    for number in 103..=180 {
+        state
+            .guide
+            .push(listing(&number.to_string(), "Shop", "Bargains"));
+    }
+    state.guide.push(listing("181", "Film Four", "Alien"));
+    state.channel = Some(channel("181", "Film Four"));
+    state
+}
+
+#[test]
+fn the_logo_leads_to_the_channel_in_the_guide() {
+    for (as_timeline, row) in [
+        (false, "181 Film Four: Alien"),
+        (true, "Watch 181 Film Four"),
+    ] {
+        let view = View {
+            tab: Tab::Guide,
+            as_timeline,
+        };
+        let (mut window, commands) = window_in(view, many_channels());
+        assert!(window.query_by_label(row).is_none());
+        // From another tab, and with a search that hides the channel.
+        window.get_by_role(eframe::egui::Role::TextInput).focus();
+        window.run_steps(2);
+        window
+            .get_by_role(eframe::egui::Role::TextInput)
+            .type_text("fireworks");
+        window.run_steps(4);
+        click(&mut window, "Apps");
+        click(&mut window, "Show 181 Film Four in the guide");
+        window.run_steps(60);
+        let row = window.get_by_label(row).rect();
+        assert!(row.top() > 0.0 && row.bottom() <= 720.0, "{row:?}");
+        assert_eq!(commands.try_iter().count(), 0);
+    }
+}
+
+#[test]
+fn there_is_no_logo_without_a_channel() {
+    let in_an_app = State {
+        channel: None,
+        ..tv_on()
+    };
+    let (window, _commands) = window(in_an_app);
+    assert!(window.query_by_label_contains("in the guide").is_none());
+}
+
+#[test]
+fn refreshing_shows_progress_in_place_of_the_button() {
+    let (mut window, commands) = window(tv_on());
+    click(&mut window, "Refresh");
+    assert_eq!(
+        commands.try_iter().collect::<Vec<_>>(),
+        [Command::ReloadGuide]
+    );
+
+    let old = SystemTime::now() - Duration::from_secs(24 * 60 * 60);
+    for (guide_left, loaded, progress) in [
+        (0, SystemTime::now(), None),
+        // Getting old is no reason to say anything.
+        (0, old, None),
+        (1, SystemTime::now(), Some("1 of 2 channels")),
+        // Either kind of loading counts, but only once.
+        (0, UNIX_EPOCH, Some("0 of 2 channels")),
+        (1, UNIX_EPOCH, Some("0 of 2 channels")),
+    ] {
+        let mut state = with_schedule();
+        state.guide_left = guide_left;
+        for id in ["id-101", "id-102"] {
+            let programmes = Vec::new();
+            let schedule = Schedule { programmes, loaded };
+            state.schedules.insert(id.into(), schedule);
+        }
+        let (mut window, _commands) = window_in(View::default(), state);
+        let Some(progress) = progress else {
+            assert!(window.query_by_label("Refresh").is_some());
+            continue;
+        };
+        assert!(window.query_by_label("Refresh").is_none());
+        window.get_by_label("Refreshing…").hover();
+        window.run_steps(60);
+        assert!(window.query_by_label(progress).is_some(), "{progress}");
+    }
 }
 
 #[test]

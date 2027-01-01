@@ -8,7 +8,8 @@ use eframe::{
     egui::{
         self, Align, Align2, Button, CentralPanel, Color32, Context, CornerRadius, DragValue,
         FontId, Layout, Panel, Pos2, ProgressBar, Rect, Response, RichText, Role, ScrollArea,
-        Sense, Spinner, TextEdit, TextureHandle, Ui, Vec2, ViewportCommand, WidgetInfo, pos2,
+        Sense, Spinner, StrokeKind, TextEdit, TextureHandle, Ui, Vec2, ViewportCommand, WidgetInfo,
+        pos2,
         text::{LayoutJob, TextWrapping},
         vec2,
     },
@@ -24,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     about, cache,
     remote::{self, Remote},
-    setup,
+    schedules, setup,
     timeline::Timeline,
     worker::{Command, Link, Listing, Search, Shared, State},
 };
@@ -34,6 +35,8 @@ const LOGO_SIZE: Vec2 = vec2(60.0, 34.0);
 /// Many logos have white parts, so they need a dark background.
 const LOGO_BACKGROUND: Color32 = Color32::from_rgb(27, 27, 27);
 const ICON_SIZE: f32 = 28.0;
+/// Wide enough for the button and for the progress that takes its place.
+const REFRESH_WIDTH: f32 = 92.0;
 /// How wide the window should be for the timeline.
 pub const TIMELINE_WIDTH: f32 = 1000.0;
 /// What the view is saved as.
@@ -76,6 +79,8 @@ pub struct App {
     commands: Sender<Command>,
     view: View,
     search: String,
+    /// ID of the channel that the guide should scroll to.
+    scroll_to: Option<String>,
     timeline: Timeline,
     remote: Remote,
     /// What is typed as the address of a TV to pair with.
@@ -127,6 +132,7 @@ impl App {
             commands,
             view,
             search: String::new(),
+            scroll_to: None,
             timeline: Timeline::default(),
             remote: Remote::default(),
             address: String::new(),
@@ -257,11 +263,28 @@ impl App {
                 }
                 self.about_button(ui);
 
-                ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                    let (title, detail) = now_showing(state);
-                    let title = RichText::new(title).size(18.0).strong();
-                    ui.add(egui::Label::new(title).truncate());
-                    ui.add(egui::Label::new(RichText::new(detail).weak()).truncate());
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    let tuned = tuned(state);
+                    let left = ui.cursor().left();
+                    if tuned.is_some() {
+                        ui.add_space(LOGO_SIZE.x + ui.spacing().item_spacing.x);
+                    }
+                    let text = ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                        let (title, detail) = now_showing(state);
+                        let title = RichText::new(title).size(18.0).strong();
+                        ui.add(egui::Label::new(title).truncate());
+                        ui.add(egui::Label::new(RichText::new(detail).weak()).truncate());
+                    });
+                    let middle = text.response.rect.center().y;
+                    let center = pos2(left + LOGO_SIZE.x / 2.0, middle);
+                    if let Some(Listing { channel, .. }) = tuned
+                        && logo_button(ui, center, channel, logo(state, channel)).clicked()
+                    {
+                        self.view.tab = Tab::Guide;
+                        // A search could be hiding the channel.
+                        self.search.clear();
+                        self.scroll_to = Some(channel.id.clone());
+                    }
                 });
             });
         });
@@ -333,16 +356,7 @@ impl App {
                 widen(ui.ctx());
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if state.guide_left > 0 {
-                    ui.add(Spinner::new())
-                        .on_hover_text(format!("{} channels to go", state.guide_left));
-                } else {
-                    let refresh = Button::new("Refresh");
-                    let refresh = ui.add_enabled(state.link == Link::On, refresh);
-                    if refresh.clicked() {
-                        self.send(Command::ReloadGuide);
-                    }
-                }
+                self.refresh(ui, state);
                 ui.add(
                     TextEdit::singleline(&mut self.search)
                         .hint_text("Search the guide")
@@ -352,8 +366,10 @@ impl App {
         });
 
         let search = self.search.trim().to_lowercase();
+        let scroll_to = self.scroll_to.take();
         if self.view.as_timeline && !state.guide.is_empty() {
-            if let Some(command) = self.timeline.show(ui, state, &search) {
+            let scroll_to = scroll_to.as_deref();
+            if let Some(command) = self.timeline.show(ui, state, &search, scroll_to) {
                 self.send(command);
             }
             return;
@@ -375,21 +391,50 @@ impl App {
             );
             return;
         }
+        let target = scroll_to.and_then(|id| found.iter().position(|l| l.channel.id == id));
         ScrollArea::vertical().auto_shrink(false).show_rows(
             ui,
             ROW_HEIGHT,
             found.len(),
             |ui, rows| {
+                if let Some(target) = target {
+                    scroll_to_row(ui, ROW_HEIGHT, rows.start, target);
+                }
                 for listing in &found[rows] {
                     let channel = &listing.channel;
                     let is_tuned = state.channel.as_ref().is_some_and(|c| c.id == channel.id);
-                    let logo = channel.logo.as_ref().and_then(|url| state.images.get(url));
-                    if listing_row(ui, listing, logo, is_tuned).clicked() {
+                    if listing_row(ui, listing, logo(state, channel), is_tuned).clicked() {
                         self.send(Command::Tune(channel.clone()));
                     }
                 }
             },
         );
+    }
+
+    /// A button to load the guide again, which fills up while it loads.
+    fn refresh(&self, ui: &mut Ui, state: &State) {
+        // What is on now and the schedules load separately. A channel is only
+        // done when both are.
+        let mut left = state.guide_left;
+        if self.view.as_timeline {
+            left = left.max(schedules::left(state));
+        }
+        if left > 0 {
+            let total = state.guide.len();
+            let done = total.saturating_sub(left);
+            let bar = ProgressBar::new(done as f32 / total.max(1) as f32)
+                .desired_width(REFRESH_WIDTH)
+                .corner_radius(CornerRadius::same(8))
+                .text("Refreshing…");
+            ui.add(bar)
+                .on_hover_text(format!("{done} of {total} channels"));
+            return;
+        }
+        let size = vec2(REFRESH_WIDTH, ui.spacing().interact_size.y);
+        let button = Button::new("Refresh").min_size(size);
+        if ui.add_enabled(state.link == Link::On, button).clicked() {
+            self.send(Command::ReloadGuide);
+        }
     }
 
     fn screen(&mut self, ui: &mut Ui, state: &mut State) {
@@ -480,6 +525,12 @@ fn message(ui: &mut Ui, state: &State) {
     });
 }
 
+/// The channel being watched, if the guide has it.
+fn tuned(state: &State) -> Option<&Listing> {
+    let channel = state.channel.as_ref().filter(|_| state.link == Link::On)?;
+    state.guide.iter().find(|l| l.channel.id == channel.id)
+}
+
 /// A title and a detail line describing what is on screen.
 fn now_showing(state: &State) -> (String, String) {
     if state.link != Link::On {
@@ -487,8 +538,7 @@ fn now_showing(state: &State) -> (String, String) {
     }
     if let Some(channel) = &state.channel {
         let name = format!("{} {}", channel.number, channel.name);
-        let listing = state.guide.iter().find(|l| l.channel.id == channel.id);
-        return match listing.and_then(|listing| listing.on_now.as_ref()) {
+        return match tuned(state).and_then(|listing| listing.on_now.as_ref()) {
             Some(on) => (
                 on.title.clone(),
                 format!("{name}  ·  until {}", clock(on.end)),
@@ -579,6 +629,39 @@ fn listing_row(
     let place = format!("{}  {}", channel.number, channel.name);
     line(rect.top() + 26.0, place, small, weak);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The logo of the channel being watched, which leads to it in the guide.
+fn logo_button(ui: &Ui, center: Pos2, channel: &Channel, logo: Option<&TextureHandle>) -> Response {
+    let rect = Rect::from_center_size(center, LOGO_SIZE);
+    let response = ui.interact(rect, ui.scope_id().with("logo"), Sense::click());
+    let label = format!("Show {} {} in the guide", channel.number, channel.name);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+    draw_logo(ui, center, channel, logo);
+    if response.hovered() || response.has_focus() {
+        // The background is dark whatever the theme.
+        let stroke = (1.5, Color32::LIGHT_GRAY);
+        ui.painter()
+            .rect_stroke(rect, CornerRadius::same(5), stroke, StrokeKind::Inside);
+    }
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text("Show in the guide")
+}
+
+/// Scroll to a row from inside `ScrollArea::show_rows`, where `first` is the
+/// first row being drawn. The row itself need not be.
+pub fn scroll_to_row(ui: &Ui, height: f32, first: usize, row: usize) {
+    let area = ui.max_rect();
+    let step = height + ui.spacing().item_spacing.y;
+    let top = area.top() + (row as f32 - first as f32) * step;
+    let rect = Rect::from_x_y_ranges(area.x_range(), top..=top + height);
+    ui.scroll_to_rect(rect, Some(Align::Center));
+}
+
+/// A channel's logo, once loaded.
+pub fn logo<'a>(state: &'a State, channel: &Channel) -> Option<&'a TextureHandle> {
+    state.images.get(channel.logo.as_ref()?)
 }
 
 /// Draw a channel's logo, or its number if it has none.

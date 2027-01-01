@@ -132,7 +132,8 @@ pub struct State {
     pub apps: Vec<App>,
     pub inputs: Vec<Item>,
     pub guide: Vec<Listing>,
-    /// How many channels are still to be loaded.
+    /// How many channels are left of loading the whole guide. Keeping it up to
+    /// date as programmes end does not count.
     pub guide_left: usize,
     /// Each channel's schedule loaded so far, by channel ID.
     pub schedules: HashMap<String, Schedule>,
@@ -422,6 +423,7 @@ impl Worker {
                     schedule.loaded = UNIX_EPOCH;
                 }
                 self.to_load = (0..state.guide.len()).collect();
+                state.guide_left = self.to_load.len();
                 Ok(())
             }
         }
@@ -625,7 +627,7 @@ impl Worker {
             } else {
                 state.update_on_now();
             }
-            state.guide_left = self.to_load.len();
+            state.guide_left = state.guide_left.min(self.to_load.len());
         });
     }
 }

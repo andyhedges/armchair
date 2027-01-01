@@ -4,16 +4,15 @@ use std::time::Instant;
 
 use eframe::egui::{
     Align2, Color32, CornerRadius, CursorIcon, FontId, Painter, Rect, Response, Role, ScrollArea,
-    Sense, Spinner, Ui, WidgetInfo, pos2,
+    Sense, Ui, WidgetInfo, pos2,
     text::{LayoutJob, TextWrapping},
     vec2,
 };
 use lgtv::guide::{Programme, Time};
 
 use crate::{
-    app::{clock, draw_logo, notice},
-    schedules,
-    worker::{Command, Link, Listing, State},
+    app::{clock, draw_logo, logo, notice, scroll_to_row},
+    worker::{Command, Listing, State},
 };
 
 const CHANNEL_WIDTH: f32 = 74.0;
@@ -39,8 +38,15 @@ pub struct Timeline {
 
 impl Timeline {
     /// Draw the timeline and return what to do next, if anything. `search`
-    /// must be in lower case.
-    pub fn show(&mut self, ui: &mut Ui, state: &mut State, search: &str) -> Option<Command> {
+    /// must be in lower case. `scroll_to` is the ID of a channel to bring into
+    /// view.
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        state: &mut State,
+        search: &str,
+        scroll_to: Option<&str>,
+    ) -> Option<Command> {
         // This is what keeps schedules loading.
         state.timeline_seen = Some(Instant::now());
         let Some(now) = state.now() else {
@@ -72,13 +78,6 @@ impl Timeline {
             if button(ui, start < last, "Later ›") {
                 moved += STEP;
             }
-            let is_due = |listing: &&Listing| schedules::is_due(state, &listing.channel);
-            let left = state.guide.iter().filter(is_due).count();
-            if left > 0 && state.link == Link::On {
-                let total = state.guide.len();
-                ui.add(Spinner::new());
-                ui.weak(format!("{} of {total} channels", total - left));
-            }
         });
 
         let rows: Vec<&Listing> = state
@@ -91,6 +90,7 @@ impl Timeline {
             return None;
         }
 
+        let target = scroll_to.and_then(|id| rows.iter().position(|l| l.channel.id == id));
         let view = View { now, start, span };
         let area = ui.available_rect_before_wrap();
         ruler(ui, &view);
@@ -101,6 +101,9 @@ impl Timeline {
             ROW_HEIGHT,
             rows.len(),
             |ui, range| {
+                if let Some(target) = target {
+                    scroll_to_row(ui, ROW_HEIGHT, range.start, target);
+                }
                 for listing in &rows[range] {
                     on_screen.push(listing.channel.id.clone());
                     let row = row(ui, &view, state, listing, search);
@@ -214,8 +217,7 @@ fn row(ui: &mut Ui, view: &View, state: &State, listing: &Listing, search: &str)
     let is_tuned = state.channel.as_ref().is_some_and(|c| c.id == channel.id);
 
     let cell = rect.with_max_x(rect.left() + CHANNEL_WIDTH - 6.0);
-    let logo = channel.logo.as_ref().and_then(|url| state.images.get(url));
-    draw_logo(ui, cell.center(), channel, logo);
+    draw_logo(ui, cell.center(), channel, logo(state, channel));
     let button = ui
         .interact(cell, id, Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand)
