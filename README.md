@@ -121,7 +121,7 @@ Developed with one TV: a 2016 LG UH750V (webOS 3.4) on Freesat.
 - **macOS:** in regular use.
 - **Linux:** passes all tests. The app has run and connected to the TV, but only
   on a virtual X11 screen.
-- **Windows:** compiles, but has not been run.
+- **Windows:** passes all tests, but the app has not been used on a real PC.
 
 ## Development
 
@@ -130,6 +130,11 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
 ```
+
+GitHub runs these checks on Linux, Windows and macOS for every push to `main` and
+every pull request. To get programs for all three, run the **Build** workflow from the
+Actions tab, or push a tag such as `v0.1.0`, and download them from the run's page
+within 14 days.
 
 The tests use simulated devices, so they need no TV and change nothing.
 

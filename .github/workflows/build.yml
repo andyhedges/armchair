@@ -1,0 +1,74 @@
+# Makes the programs for all three systems, to download from the run's page.
+# Start it from the Actions tab, or by pushing a tag such as v0.1.0.
+name: Build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Without this, Windows needs Microsoft's C++ runtime to be installed.
+  CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Not the latest, as the programs need a Linux at least this new.
+          - { name: Linux, os: ubuntu-24.04 }
+          - { name: Windows, os: windows-latest }
+          - { name: macOS, os: macos-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Build
+        if: runner.os != 'macOS'
+        run: cargo build --release --locked --workspace
+      - name: Build the app
+        if: runner.os == 'macOS'
+        run: |
+          ./gui/package.sh
+          cargo build --release --locked -p lgtv
+
+      - name: Pack
+        shell: bash
+        run: |
+          mkdir dist
+          cp LICENSE THIRD-PARTY-LICENSES.txt dist/
+          case "$RUNNER_OS" in
+            Linux)
+              cp target/release/armchair target/release/armchair-remote dist/
+              tar -czf armchair-linux-x64.tar.gz -C dist .
+              ;;
+            Windows)
+              cp target/release/armchair.exe target/release/armchair-remote.exe dist/
+              (cd dist && 7z a ../armchair-windows-x64.zip .)
+              ;;
+            macOS)
+              cp target/release/armchair dist/
+              cp -R "target/Armchair Remote.app" dist/
+              # Unlike zip, this keeps the app's signature intact.
+              ditto -c -k dist armchair-macos-arm64.zip
+              ;;
+          esac
+      - uses: actions/upload-artifact@v7
+        with:
+          path: armchair-*-*.*
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
