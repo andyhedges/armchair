@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- An original drawing: a television with a remote's arrow pad on screen. -->
+  <defs>
+    <linearGradient id="back" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3b3a8f"/>
+      <stop offset="1" stop-color="#12a19a"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1d2150"/>
+      <stop offset="1" stop-color="#12343f"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#back)"/>
+
+  <!-- Stand -->
+  <path d="M462 690h100l16 70h-132z" fill="#cfd6ee"/>
+  <rect x="362" y="748" width="300" height="40" rx="20" fill="#f4f6ff"/>
+
+  <!-- Television -->
+  <rect x="204" y="262" width="616" height="440" rx="60" fill="#f4f6ff"/>
+  <rect x="240" y="298" width="544" height="368" rx="32" fill="url(#screen)"/>
+
+  <!-- Arrow pad; round joins soften the corners -->
+  <g fill="#f4f6ff" stroke="#f4f6ff" stroke-width="18" stroke-linejoin="round">
+    <path d="M512 346l38 44h-76z"/>
+    <path d="M512 618l38-44h-76z"/>
+    <path d="M376 482l44-38v76z"/>
+    <path d="M648 482l-44-38v76z"/>
+  </g>
+  <circle cx="512" cy="482" r="48" fill="#ffb454"/>
+</svg>

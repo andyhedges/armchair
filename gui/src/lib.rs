@@ -1,0 +1,12 @@
+//! A desktop remote for LG webOS TVs.
+
+/// The app's name, as people see it.
+pub const NAME: &str = "Armchair Remote";
+
+pub mod app;
+mod images;
+pub mod preview;
+pub mod schedules;
+mod setup;
+mod timeline;
+pub mod worker;

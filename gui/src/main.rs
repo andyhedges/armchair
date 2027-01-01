@@ -1,0 +1,46 @@
+// Without this, Windows opens a terminal next to the app.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use eframe::{
+    egui::{IconData, ViewportBuilder},
+    icon_data,
+};
+use lgtv_gui::{app, worker};
+
+fn main() -> eframe::Result {
+    let options = eframe::NativeOptions {
+        viewport: ViewportBuilder::default()
+            .with_inner_size([420.0, 720.0])
+            .with_min_inner_size([360.0, 480.0])
+            .with_icon(icon())
+            // Linux uses this to match the window to its menu entry.
+            .with_app_id("armchair-remote"),
+        ..Default::default()
+    };
+    eframe::run_native(
+        lgtv_gui::NAME,
+        options,
+        Box::new(|cc| {
+            app::set_style(&cc.egui_ctx);
+            let (state, commands) = worker::start(&cc.egui_ctx);
+            Ok(Box::new(app::App::new(state, commands)))
+        }),
+    )
+}
+
+/// Rendered from `assets/icon.svg`.
+fn icon() -> IconData {
+    let png = include_bytes!("../assets/icon.png");
+    icon_data::from_png_bytes(png).expect("the built-in icon is a valid image")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn icon_is_valid() {
+        let icon = icon();
+        assert_eq!((icon.width, icon.height), (1024, 1024));
+    }
+}

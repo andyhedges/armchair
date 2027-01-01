@@ -1,0 +1,377 @@
+//! Clicks through the window with made-up TV state and checks what is sent.
+
+use std::{
+    sync::mpsc::{self, Receiver},
+    time::Instant,
+};
+
+use eframe::egui::{Key, Ui};
+use egui_kittest::{Harness, kittest::Queryable};
+use lgtv::{
+    Volume,
+    discovery::Tv,
+    guide::{Channel, Programme},
+};
+use lgtv_gui::{
+    app::App,
+    schedules::Schedule,
+    worker::{Command, Link, Listing, Pairing, Search, Setup, Shared, State},
+};
+
+fn channel(number: &str, name: &str) -> Channel {
+    Channel {
+        id: format!("id-{number}"),
+        number: number.into(),
+        name: name.into(),
+        is_tv: true,
+        logo: None,
+    }
+}
+
+fn listing(number: &str, name: &str, title: &str) -> Listing {
+    Listing {
+        channel: channel(number, name),
+        on_now: Some(Programme {
+            title: title.into(),
+            start: [2026, 12, 31, 23, 30, 0],
+            end: [2027, 1, 1, 1, 30, 0],
+            description: None,
+        }),
+    }
+}
+
+fn tv_app(id: &str, name: &str) -> lgtv::client::App {
+    lgtv::client::App {
+        id: id.into(),
+        name: name.into(),
+        icon: None,
+        color: None,
+    }
+}
+
+fn tv_on() -> State {
+    State {
+        link: Link::On,
+        volume: Some((Some(24), false)),
+        channel: Some(channel("102", "BBC TWO HD")),
+        app: Some("com.webos.app.livetv".into()),
+        apps: vec![
+            tv_app("netflix", "Netflix"),
+            tv_app("com.webos.app.hdmi1", "HDMI1"),
+        ],
+        inputs: vec![("HDMI_1".into(), "HDMI1".into())],
+        guide: vec![
+            listing("101", "BBC ONE", "Fireworks"),
+            listing("102", "BBC TWO HD", "Hootenanny"),
+        ],
+        ..State::default()
+    }
+}
+
+fn window(state: State) -> (Harness<'static, App>, Receiver<Command>) {
+    let (sender, commands) = mpsc::channel();
+    let app = App::new(Shared::new(state, || {}), sender);
+    let show = |ui: &mut Ui, app: &mut App| app.show(ui);
+    let mut harness = Harness::builder()
+        .with_size([420.0, 720.0])
+        .build_ui_state(show, app);
+    harness.run_steps(4);
+    (harness, commands)
+}
+
+fn click(window: &mut Harness<'_, App>, label: &str) {
+    window.get_by_label(label).click();
+    // Not until it is still, as a spinner never is.
+    window.run_steps(4);
+}
+
+#[test]
+fn clicking_a_programme_changes_channel() {
+    let (mut window, commands) = window(tv_on());
+    click(&mut window, "101 BBC ONE: Fireworks");
+    let expected = Command::Tune(channel("101", "BBC ONE"));
+    assert_eq!(commands.try_iter().collect::<Vec<_>>(), [expected]);
+}
+
+#[test]
+fn searching_filters_the_guide() {
+    let (mut window, commands) = window(tv_on());
+    window.get_by_role(eframe::egui::Role::TextInput).focus();
+    window.run();
+    window
+        .get_by_role(eframe::egui::Role::TextInput)
+        .type_text("hoot");
+    window.run();
+    assert!(window.query_by_label("101 BBC ONE: Fireworks").is_none());
+    assert!(
+        window
+            .query_by_label("102 BBC TWO HD: Hootenanny")
+            .is_some()
+    );
+    assert_eq!(commands.try_iter().count(), 0);
+}
+
+#[test]
+fn volume_buttons_step_and_mute() {
+    let (mut window, commands) = window(tv_on());
+    click(&mut window, "+");
+    click(&mut window, "−");
+    click(&mut window, "Mute");
+    let sent: Vec<_> = commands.try_iter().collect();
+    assert_eq!(
+        sent,
+        [
+            Command::Volume(Volume::Up),
+            Command::Volume(Volume::Down),
+            Command::Mute(true)
+        ]
+    );
+}
+
+#[test]
+fn remote_takes_clicks_and_keys_only_on_its_tab() {
+    let (mut window, commands) = window(tv_on());
+    window.key_press(Key::ArrowUp);
+    window.run();
+    assert_eq!(commands.try_iter().count(), 0);
+
+    click(&mut window, "Remote");
+    click(&mut window, "Home");
+    window.key_press(Key::ArrowUp);
+    window.run();
+    window.key_press(Key::Enter);
+    window.run();
+    let sent: Vec<_> = commands.try_iter().collect();
+    assert_eq!(sent, ["HOME", "UP", "ENTER"].map(Command::Press));
+}
+
+#[test]
+fn apps_and_inputs_open() {
+    let (mut window, commands) = window(tv_on());
+    click(&mut window, "Apps");
+    click(&mut window, "Netflix");
+    // Listed once, as an input, although the TV also calls it an app.
+    click(&mut window, "HDMI1");
+    let sent: Vec<_> = commands.try_iter().collect();
+    assert_eq!(
+        sent,
+        [
+            Command::Launch("netflix".into()),
+            Command::Input("HDMI_1".into())
+        ]
+    );
+}
+
+#[test]
+fn the_power_button_matches_the_tv() {
+    for (link, label, command) in [
+        (Link::On, "Turn off", Command::PowerOff),
+        (Link::Off, "Turn on", Command::PowerOn),
+    ] {
+        let (mut window, commands) = window(State { link, ..tv_on() });
+        click(&mut window, label);
+        assert_eq!(commands.try_iter().collect::<Vec<_>>(), [command]);
+    }
+}
+
+#[test]
+fn pictures_are_only_wanted_while_the_screen_tab_is_open() {
+    let (sender, commands) = mpsc::channel();
+    let shared = Shared::new(tv_on(), || {});
+    let show = |ui: &mut Ui, app: &mut App| app.show(ui);
+    let mut window = Harness::new_ui_state(show, App::new(shared.clone(), sender));
+    window.run();
+    assert!(shared.lock().preview_seen.is_none());
+    click(&mut window, "Screen");
+    assert!(shared.lock().preview_seen.is_some());
+    window.key_press(Key::ArrowDown);
+    window.run();
+    assert_eq!(
+        commands.try_iter().collect::<Vec<_>>(),
+        [Command::Press("DOWN")]
+    );
+}
+
+fn tv(ip: &str, name: &str) -> Tv {
+    Tv {
+        ip: ip.parse().unwrap(),
+        name: Some(name.into()),
+    }
+}
+
+fn unpaired(search: Search) -> State {
+    State {
+        link: Link::Unpaired,
+        setup: Setup {
+            search,
+            ..Setup::default()
+        },
+        ..State::default()
+    }
+}
+
+#[test]
+fn setup_searches_once_by_itself() {
+    let (mut window, commands) = window(unpaired(Search::NotYet));
+    window.run_steps(5);
+    assert_eq!(commands.try_iter().collect::<Vec<_>>(), [Command::FindTvs]);
+}
+
+#[test]
+fn setup_pairs_with_the_chosen_tv() {
+    let found = vec![tv("10.0.0.5", "Lounge"), tv("10.0.0.6", "Bedroom")];
+    let (mut window, commands) = window(unpaired(Search::Done(found)));
+    assert!(window.query_by_label("Keep using the current TV").is_none());
+    click(&mut window, "Pair: Bedroom");
+    let expected = Command::Pair("10.0.0.6".into());
+    assert_eq!(commands.try_iter().collect::<Vec<_>>(), [expected]);
+}
+
+#[test]
+fn setup_takes_a_typed_address_when_nothing_is_found() {
+    let (mut window, commands) = window(unpaired(Search::Done(Vec::new())));
+    assert!(window.query_by_label("No TV found").is_some());
+    click(&mut window, "Pair");
+    assert_eq!(commands.try_iter().count(), 0, "there is no address yet");
+    window.get_by_role(eframe::egui::Role::TextInput).focus();
+    window.run();
+    window
+        .get_by_role(eframe::egui::Role::TextInput)
+        .type_text(" 10.0.0.7 ");
+    window.run();
+    click(&mut window, "Pair");
+    let expected = Command::Pair("10.0.0.7".into());
+    assert_eq!(commands.try_iter().collect::<Vec<_>>(), [expected]);
+}
+
+#[test]
+fn changing_tv_can_be_abandoned() {
+    let mut state = tv_on();
+    state.setup.current = Some("10.0.0.5".into());
+    let (mut window, commands) = window(state);
+    click(&mut window, "Remote");
+    click(&mut window, "Use a different TV…");
+    assert!(window.query_by_label("Set up your TV").is_some());
+    window.run_steps(3);
+    click(&mut window, "Keep using the current TV");
+    assert!(window.query_by_label("Turn off").is_some());
+    assert_eq!(commands.try_iter().collect::<Vec<_>>(), [Command::FindTvs]);
+}
+
+#[test]
+fn setup_says_to_accept_on_the_tv() {
+    let mut state = unpaired(Search::NotYet);
+    state.setup.pairing = Some(Pairing::Prompted);
+    let (sender, commands) = mpsc::channel();
+    let mut app = App::new(Shared::new(state, || {}), sender);
+    // The spinner never stops, so only run a few frames.
+    let mut window = Harness::builder()
+        .with_size([420.0, 720.0])
+        .with_max_steps(3)
+        .build_ui(|ui| app.show(ui));
+    window.run_steps(3);
+    assert!(window.query_by_label("Look at the TV").is_some());
+    drop(window);
+    assert_eq!(commands.try_iter().count(), 0);
+}
+
+fn programme(title: &str, start: [u16; 6], end: [u16; 6]) -> Programme {
+    Programme {
+        title: title.into(),
+        start,
+        end,
+        description: None,
+    }
+}
+
+/// On at 23:45, with BBC ONE's schedule loaded and BBC TWO's still to come.
+fn with_schedule() -> State {
+    let mut state = tv_on();
+    // 23:45 on 31 December 2026, in minutes since 1970.
+    state.clock = Some((20_818.0 * 1440.0 + 1425.0, Instant::now()));
+    let programmes = vec![
+        programme(
+            "Firew...",
+            [2026, 12, 31, 23, 30, 0],
+            [2027, 1, 1, 1, 30, 0],
+        ),
+        programme("Weather", [2027, 1, 1, 1, 30, 0], [2027, 1, 1, 2, 0, 0]),
+        programme("Breakfast", [2027, 1, 1, 6, 0, 0], [2027, 1, 1, 9, 0, 0]),
+    ];
+    let schedule = Schedule {
+        programmes,
+        loaded: Instant::now(),
+    };
+    state.schedules.insert("id-101".into(), schedule);
+    state
+}
+
+fn timeline() -> (Harness<'static, App>, Receiver<Command>) {
+    let (sender, commands) = mpsc::channel();
+    let app = App::new(Shared::new(with_schedule(), || {}), sender);
+    let show = |ui: &mut Ui, app: &mut App| app.show(ui);
+    let mut window = Harness::builder()
+        .with_size([1000.0, 720.0])
+        .build_ui_state(show, app);
+    window.run_steps(4);
+    click(&mut window, "Timeline");
+    (window, commands)
+}
+
+#[test]
+fn timeline_tunes_only_to_what_is_on_now() {
+    let (mut window, commands) = timeline();
+    // BBC TWO's schedule has not loaded, but what is on now is known.
+    let on_two = "102 BBC TWO HD: Hootenanny, 23:30–01:30";
+    assert!(window.query_by_label(on_two).is_some());
+    click(&mut window, "101 BBC ONE: Weather, 01:30–02:00");
+    assert_eq!(commands.try_iter().count(), 0);
+    // The full title replaces the one that was cut short.
+    click(&mut window, "101 BBC ONE: Fireworks, 23:30–01:30");
+    let expected = Command::Tune(channel("101", "BBC ONE"));
+    assert_eq!(commands.try_iter().collect::<Vec<_>>(), [expected]);
+}
+
+#[test]
+fn timeline_moves_to_later_programmes_and_back() {
+    let (mut window, _commands) = timeline();
+    let breakfast = "101 BBC ONE: Breakfast, 06:00–09:00";
+    let fireworks = "101 BBC ONE: Fireworks, 23:30–01:30";
+    assert!(window.query_by_label(breakfast).is_none());
+    for _ in 0..3 {
+        click(&mut window, "Later ›");
+    }
+    assert!(window.query_by_label(breakfast).is_some());
+    assert!(window.query_by_label(fireworks).is_none());
+    click(&mut window, "Now");
+    assert!(window.query_by_label(fireworks).is_some());
+}
+
+#[test]
+fn searching_the_timeline_jumps_to_the_first_match() {
+    let (mut window, _commands) = timeline();
+    window.get_by_role(eframe::egui::Role::TextInput).focus();
+    window.run_steps(2);
+    window
+        .get_by_role(eframe::egui::Role::TextInput)
+        .type_text("breakf");
+    window.run_steps(4);
+    let breakfast = "101 BBC ONE: Breakfast, 06:00–09:00";
+    assert!(window.query_by_label(breakfast).is_some());
+    assert!(window.query_by_label("Watch 102 BBC TWO HD").is_none());
+}
+
+#[test]
+fn an_external_speaker_has_steps_but_no_level() {
+    let mut state = tv_on();
+    state.volume = Some((None, false));
+    state.speaker = Some("External speaker");
+    let (mut window, commands) = window(state);
+    let level = window.query_by_role(eframe::egui::Role::SpinButton);
+    assert!(level.is_none(), "the TV cannot tell the level");
+    click(&mut window, "+");
+    click(&mut window, "External speaker");
+    click(&mut window, "Detect the speaker again");
+    let expected = [Command::Volume(Volume::Up), Command::FindSpeaker];
+    assert_eq!(commands.try_iter().collect::<Vec<_>>(), expected);
+}
