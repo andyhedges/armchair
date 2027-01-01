@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")/.."
 
 name="Armchair Remote"
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' gui/Cargo.toml)
+version=$(./version.sh)
 app="target/$name.app"
 iconset="target/icon.iconset"
 

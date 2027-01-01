@@ -132,9 +132,22 @@ cargo fmt --all
 ```
 
 GitHub runs these checks on Linux, Windows and macOS for every push to `main` and
-every pull request. To get programs for all three, run the **Build** workflow from the
-Actions tab, or push a tag such as `v0.1.0`, and download them from the run's page
-within 14 days.
+every pull request. To get programs for all three without a release, run the **Build**
+workflow from the Actions tab and download them from the run's page within 14 days.
+
+### Releases
+
+Versions follow [semantic versioning](https://semver.org). To release, run the
+**Release** workflow from the Actions tab and choose what has changed since the last
+one:
+
+- **patch**: only fixes
+- **minor**: something new
+- **major**: something that people rely on works differently, or is gone
+- **as it is**: release the version in `Cargo.toml`, for the first release
+
+It tests and builds everything, and only then saves the new version in `Cargo.toml`,
+tags it and publishes the programs, listing the commits since the last release.
 
 The tests use simulated devices, so they need no TV and change nothing.
 

@@ -1,0 +1,109 @@
+# Publishes a new version. Start it from the Actions tab. Nothing is changed or
+# published unless all tests pass and the programs build on all three systems.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      change:
+        description: What has changed since the last release
+        type: choice
+        options: [patch, minor, major, as it is]
+        default: patch
+
+permissions:
+  contents: read
+
+concurrency: release
+
+jobs:
+  version:
+    name: Choose the version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.choose.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: choose
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Releases are made from main."
+            exit 1
+          fi
+          if [ "$CHANGE" = "as it is" ]; then
+            version=$(./version.sh)
+          else
+            version=$(./version.sh next "$CHANGE")
+          fi
+          if git rev-parse --quiet --verify "refs/tags/v$version" > /dev/null; then
+            echo "::error::Version $version has already been released."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Releasing **$version**" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          CHANGE: ${{ inputs.change }}
+
+  test:
+    name: Test
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Build
+    needs: version
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+
+  publish:
+    name: Publish
+    needs: [version, test, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          path: target/release-files
+          merge-multiple: true
+          skip-decompress: true
+      - name: Save the version and publish
+        run: |
+          last=$(git describe --tags --abbrev=0 --match 'v*' 2> /dev/null || true)
+          {
+            echo "| System | Download |"
+            echo "|---|---|"
+            echo "| Windows | armchair-windows-x64.zip |"
+            echo "| Mac with Apple silicon | armchair-macos-arm64.zip |"
+            echo "| Linux | armchair-linux-x64.tar.gz |"
+            echo
+            echo "Each has the app, Armchair Remote, and the \`armchair\` command."
+            echo
+            echo "## Changes"
+            echo
+            git log --reverse --no-merges --format='- %s' ${last:+"$last.."}HEAD
+          } > target/notes.md
+          cat target/notes.md
+
+          ./version.sh set "$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet; then
+            git commit -a -m "Release $VERSION"
+          fi
+          git tag -a "v$VERSION" -m "Version $VERSION"
+          # This fails, changing nothing, if something else was pushed meanwhile.
+          git push --atomic origin "HEAD:$GITHUB_REF" "v$VERSION"
+          gh release create "v$VERSION" target/release-files/* \
+            --verify-tag --title "$VERSION" --notes-file target/notes.md
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}

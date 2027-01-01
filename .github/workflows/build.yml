@@ -1,11 +1,16 @@
 # Makes the programs for all three systems, to download from the run's page.
-# Start it from the Actions tab, or by pushing a tag such as v0.1.0.
+# Start it from the Actions tab. To publish them too, use the Release workflow.
 name: Build
 
 on:
   workflow_dispatch:
-  push:
-    tags: ["v*"]
+  # For release.yml.
+  workflow_call:
+    inputs:
+      version:
+        description: The version to give the programs
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -36,6 +41,12 @@ jobs:
           rustup default stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
+      - name: Set the version
+        if: inputs.version
+        shell: bash
+        run: ./version.sh set "$VERSION"
+        env:
+          VERSION: ${{ inputs.version }}
       - name: Build
         if: runner.os != 'macOS'
         run: cargo build --release --locked --workspace
